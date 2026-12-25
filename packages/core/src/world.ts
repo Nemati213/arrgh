@@ -1,0 +1,477 @@
+import { WorkingCopy } from './copy.ts';
+import { TAU, angleDiff, makeRng, nearestOnPath, type Rng } from './math.ts';
+import { STARTER, type Method, type Op } from './methods.ts';
+import { DT, EXTRA_FOOD, MAX_CELL, RULES, TOUCH, compareBodies, gap, radius, speedOf, sumOf, type Rules } from './rules.ts';
+
+/** Летит в метод игрока, когда тело изменилось от удара. */
+export class ConcurrentModificationException extends Error {
+  override name = 'ConcurrentModificationException';
+}
+
+export interface Food { x: number; y: number; v: number }
+
+/** Управление одинаковое у мыши, бота и игрока по сети: куда ползти и какая кнопка нажата (0 это никакая). */
+export interface Input { dir: number; button: number }
+
+export type RunEnd = 'done' | 'stopped' | 'crash' | 'error';
+
+export interface Run {
+  method: Method;
+  copy: WorkingCopy;
+  it: Iterator<Op, void>;
+  op: Op;
+  budget: number;
+  ticks: number;
+}
+
+export type Death =
+  | { why: 'edge' }
+  /** Сгорел последней клеткой о равную. */
+  | { why: 'burn'; by: Snake }
+  /** head: лоб в лоб, side: укусил клетку крупнее головы. */
+  | { why: 'head' | 'side'; by: Snake; mine: number; its: number };
+
+export type GameEvent =
+  | { type: 'bite'; by: Snake; victim: Snake; at: number; lost: number }
+  | { type: 'death'; snake: Snake; death: Death; body: number[]; life: number }
+  | { type: 'run'; snake: Snake; method: Method; end: RunEnd; ticks: number; line: number };
+
+export class Snake {
+  readonly id: number;
+  readonly name: string;
+  buttons: readonly Method[];
+  alive = false;
+  /** Клетки, body[0] это голова. */
+  body: number[] = [];
+  /** Постоянные номера клеток: по ним видно, какая куда перепрыгнула. */
+  ids: number[] = [];
+  /** Еда, подобранная во время метода. */
+  pending: number[] = [];
+  run: Run | null = null;
+  x = 0;
+  y = 0;
+  /** Где голова была шаг назад. */
+  x0 = 0;
+  y0 = 0;
+  dir = 0;
+  want = 0;
+  /** Сколько голова проползла всего и след, по которому за ней идёт тело. */
+  dist = 0;
+  trailX: number[] = [];
+  trailY: number[] = [];
+  trailD: number[] = [];
+  /** Для каждой клетки: как далеко она за головой и где лежит. */
+  slot: number[] = [];
+  px: number[] = [];
+  py: number[] = [];
+  bornAt = 0;
+  diedAt = -Infinity;
+  bounceUntil = 0;
+  safeFrom = new Map<number, number>();
+
+  constructor(id: number, name: string, buttons: readonly Method[]) {
+    this.id = id;
+    this.name = name;
+    this.buttons = buttons;
+  }
+
+  get sum(): number { return sumOf(this.body); }
+}
+
+export class World {
+  readonly rules: Rules;
+  readonly rng: Rng;
+  snakes: Snake[] = [];
+  food: Food[] = [];
+  events: GameEvent[] = [];
+  /** Шагов с начала игры. */
+  tick = 0;
+  /** Сколько суммы пришло на поле и сколько сгорело. Разница всегда лежит в телах и еде. */
+  came = 0;
+  burned = 0;
+  private nextSnake = 1;
+  private nextCell = 1;
+
+  constructor(rules: Partial<Rules> = {}, seed = 1) {
+    this.rules = { ...RULES, ...rules };
+    this.rng = makeRng(seed);
+  }
+
+  get time(): number { return this.tick * DT; }
+
+  takeEvents(): GameEvent[] {
+    const out = this.events;
+    this.events = [];
+    return out;
+  }
+
+  // ------------------------------------------------------------ появление
+
+  add(name: string, buttons: readonly Method[] = STARTER): Snake {
+    const s = new Snake(this.nextSnake++, name, buttons);
+    this.snakes.push(s);
+    return s;
+  }
+
+  /** Поставить змею прямой линией, голова в точке x, y. */
+  place(s: Snake, x: number, y: number, dir: number, body: readonly number[]): void {
+    s.body = body.slice();
+    s.ids = body.map(() => this.nextCell++);
+    s.pending = [];
+    s.run = null;
+    s.alive = true;
+    s.x = s.x0 = x;
+    s.y = s.y0 = y;
+    s.dir = s.want = dir;
+    s.bornAt = this.time;
+    s.bounceUntil = 0;
+    s.safeFrom.clear();
+    let length = 60;
+    for (let i = 1; i < body.length; i++) length += gap(body[i - 1], body[i]);
+    s.dist = length;
+    s.trailX = [x - Math.cos(dir) * length, x];
+    s.trailY = [y - Math.sin(dir) * length, y];
+    s.trailD = [0, length];
+    this.came += sumOf(body);
+    this.layout(s);
+  }
+
+  startBody(): number[] {
+    const body: number[] = [];
+    let left = Math.round(this.rules.startSum);
+    while (left > 0) {
+      const v = Math.min(left, 3 + Math.floor(this.rng() * 38));
+      body.push(v);
+      left -= v;
+    }
+    return body;
+  }
+
+  /** Новая жизнь в самом свободном из случайных мест. */
+  spawn(s: Snake): void {
+    let bestX = 0, bestY = 0, bestDir = 0, bestD = -1;
+    for (let k = 0; k < 24; k++) {
+      const a = this.rng() * TAU, r = Math.sqrt(this.rng()) * this.rules.arena * 0.8;
+      const x = Math.cos(a) * r, y = Math.sin(a) * r;
+      let d = Infinity;
+      for (const e of this.snakes) {
+        if (!e.alive) continue;
+        for (let i = 0; i < e.px.length; i += 2) d = Math.min(d, Math.hypot(e.px[i] - x, e.py[i] - y));
+      }
+      if (d > bestD) [bestX, bestY, bestDir, bestD] = [x, y, a + Math.PI / 2, d];
+    }
+    this.place(s, bestX, bestY, bestDir, this.startBody());
+  }
+
+  putFood(x: number, y: number, v: number): void {
+    this.food.push({ x, y, v });
+    this.came += v;
+  }
+
+  private refillFood(): void {
+    const { food: need, foodSkew, arena } = this.rules;
+    const limit = need + EXTRA_FOOD;
+    if (this.food.length > limit) {
+      for (const f of this.food.splice(0, this.food.length - limit)) this.burned += f.v;
+    }
+    while (this.food.length < need) {
+      const a = this.rng() * TAU, r = Math.sqrt(this.rng()) * arena * 0.96;
+      this.putFood(Math.cos(a) * r, Math.sin(a) * r, 1 + Math.floor(MAX_CELL * Math.pow(this.rng(), foodSkew)));
+    }
+  }
+
+  /** Клетка тела упала на поле. Упавшее за край возвращается внутрь. */
+  private shed(x: number, y: number, v: number): void {
+    const a = this.rng() * TAU, r = this.rng() * 22;
+    let fx = x + Math.cos(a) * r, fy = y + Math.sin(a) * r;
+    const d = Math.hypot(fx, fy), max = this.rules.arena * 0.96;
+    if (d > max) {
+      fx *= max / d;
+      fy *= max / d;
+    }
+    this.food.push({ x: fx, y: fy, v });
+  }
+
+  // ------------------------------------------------------------ методы
+
+  control(s: Snake, input: Input): void {
+    if (!s.alive) return;
+    if (Number.isFinite(input.dir)) s.want = input.dir;
+    const method = s.buttons[input.button - 1];
+    if (method) this.press(s, method);
+  }
+
+  /** Та же кнопка прерывает метод, другая прерывает и запускает свой. */
+  press(s: Snake, method: Method): void {
+    const was = s.run?.method;
+    if (s.run) this.endRun(s, 'stopped');
+    if (was === method) return;
+    const copy = new WorkingCopy(s.body, this.rules.merge);
+    s.run = { method, copy, it: method.run(copy), op: [0, 0], budget: 0, ticks: 0 };
+    this.advance(s, s.run);
+  }
+
+  private advance(s: Snake, run: Run, thrown?: Error): void {
+    let next: IteratorResult<Op, void>;
+    try {
+      if (thrown && !run.it.throw) throw thrown;
+      next = thrown ? run.it.throw!(thrown) : run.it.next();
+    } catch (e) {
+      this.endRun(s, e instanceof ConcurrentModificationException ? 'crash' : 'error');
+      return;
+    }
+    const { copy } = run;
+    if (copy.dirty) {
+      copy.dirty = false;
+      if (copy.matches && copy.length) this.reorder(s, copy.values);
+    }
+    if (!next.done) {
+      run.op = next.value;
+      return;
+    }
+    if (!copy.matches && !copy.hasExtra && copy.length) {
+      for (const v of copy.missing()) {
+        // падает последняя из одинаковых, склеенной на месте ещё нет, она падает с хвоста
+        const i = s.body.lastIndexOf(v), at = i < 0 ? s.body.length - 1 : i;
+        this.shed(s.px[at], s.py[at], v);
+      }
+      this.reorder(s, copy.values);
+    }
+    this.endRun(s, 'done');
+  }
+
+  /** Тело принимает порядок копии, номера клеток переезжают вместе с числами. */
+  private reorder(s: Snake, order: readonly number[]): void {
+    const { body, ids } = s, n = order.length;
+    const newIds = new Array<number>(n);
+    const spare = new Map<number, number[]>();
+    let odd = 0;
+    for (let i = 0; i < Math.max(n, body.length); i++) {
+      if (i < n && i < body.length && order[i] === body[i]) { newIds[i] = ids[i]; continue; }
+      if (i < n) { newIds[i] = 0; odd++; }
+      if (i < body.length) {
+        const list = spare.get(body[i]);
+        if (list) list.push(ids[i]); else spare.set(body[i], [ids[i]]);
+      }
+    }
+    for (let i = 0; odd && i < n; i++) {
+      if (newIds[i]) continue;
+      newIds[i] = spare.get(order[i])?.shift() ?? this.nextCell++;
+      odd--;
+    }
+    s.body = order.slice();
+    s.ids = newIds;
+  }
+
+  private endRun(s: Snake, end: RunEnd): void {
+    const run = s.run!;
+    s.run = null;
+    for (const v of s.pending) this.grow(s, v);
+    s.pending = [];
+    this.events.push({ type: 'run', snake: s, method: run.method, end, ticks: run.ticks, line: run.op[1] });
+  }
+
+  private grow(s: Snake, v: number): void {
+    s.body.push(v);
+    s.ids.push(this.nextCell++);
+  }
+
+  private compute(s: Snake): void {
+    const run = s.run!;
+    run.budget += this.rules.cpu * DT;
+    while (s.run === run) {
+      const cost = Math.max(1, run.op[0]);
+      if (run.budget < cost) break;
+      run.budget -= cost;
+      run.ticks += cost;
+      this.advance(s, run);
+    }
+  }
+
+  // ------------------------------------------------------------ движение
+
+  /** Точка следа на расстоянии behind за головой. */
+  pointBehind(s: Snake, behind: number): { x: number; y: number } {
+    const { trailX: tx, trailY: ty, trailD: td } = s, d = s.dist - behind;
+    let lo = 0, hi = td.length - 1;
+    if (d <= td[0]) return { x: tx[0], y: ty[0] };
+    if (d >= td[hi]) return { x: tx[hi], y: ty[hi] };
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (td[m] <= d) lo = m; else hi = m;
+    }
+    const k = (d - td[lo]) / (td[hi] - td[lo]);
+    return { x: tx[lo] + (tx[hi] - tx[lo]) * k, y: ty[lo] + (ty[hi] - ty[lo]) * k };
+  }
+
+  private layout(s: Snake): void {
+    const { body, slot, px, py, trailX: tx, trailY: ty, trailD: td } = s, n = body.length;
+    slot.length = px.length = py.length = n;
+    let k = td.length - 1, at = 0;
+    for (let i = 0; i < n; i++) {
+      if (i) at += gap(body[i - 1], body[i]);
+      const d = s.dist - at;
+      while (k > 1 && td[k - 1] > d) k--;
+      const f = Math.max(0, (d - td[k - 1]) / (td[k] - td[k - 1]));
+      slot[i] = at;
+      px[i] = tx[k - 1] + (tx[k] - tx[k - 1]) * f;
+      py[i] = ty[k - 1] + (ty[k] - ty[k - 1]) * f;
+    }
+  }
+
+  private move(s: Snake): void {
+    if (this.time < s.bounceUntil) s.want = s.dir;
+    const max = this.rules.turn * DT;
+    s.dir += Math.max(-max, Math.min(max, angleDiff(s.want, s.dir)));
+    const step = speedOf(s.body[0], this.rules) * DT;
+    s.x0 = s.x;
+    s.y0 = s.y;
+    s.x += Math.cos(s.dir) * step;
+    s.y += Math.sin(s.dir) * step;
+    s.dist += step;
+    s.trailX.push(s.x);
+    s.trailY.push(s.y);
+    s.trailD.push(s.dist);
+    // запас следа за хвостом, чтобы новой еде было куда прилипнуть
+    if (s.trailD.length > 100 && s.trailD[60] < s.dist - s.slot[s.slot.length - 1] - 500) {
+      s.trailX.splice(0, 60);
+      s.trailY.splice(0, 60);
+      s.trailD.splice(0, 60);
+    }
+    this.layout(s);
+  }
+
+  // ------------------------------------------------------------ столкновения
+
+  /** Сначала находит все удары по положению на начало, потом применяет. Порядок змей не влияет. */
+  private collide(): void {
+    const { rules, time } = this;
+    const dead = new Map<Snake, Death>();
+    const kill = (s: Snake, death: Death): void => { if (!dead.has(s)) dead.set(s, death); };
+    const safe = (a: Snake, b: Snake): boolean => (a.safeFrom.get(b.id) ?? 0) > time;
+
+    const live: Snake[] = [];
+    for (const s of this.snakes) {
+      if (!s.alive) continue;
+      if (Math.hypot(s.x, s.y) + radius(s.body[0]) * 0.5 < rules.arena) live.push(s);
+      else kill(s, { why: 'edge' });
+    }
+
+    const met = new Set<number>();
+    const pair = (a: Snake, b: Snake): number => a.id * 100000 + b.id;
+    for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+      const a = live[i], b = live[j], ha = a.body[0], hb = b.body[0], reach = (radius(ha) + radius(hb)) * TOUCH;
+      const x0 = a.x0 - b.x0, y0 = a.y0 - b.y0, x1 = a.x - b.x, y1 = a.y - b.y;
+      const t = nearestOnPath(x0, y0, x1, y1, 0, 0);
+      if (Math.hypot(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t) > reach) continue;
+      met.add(pair(a, b)).add(pair(b, a));
+      const order = compareBodies(a.body, b.body);
+      if (order > 0) kill(b, { why: 'head', by: a, mine: hb, its: ha });
+      else if (order < 0) kill(a, { why: 'head', by: b, mine: ha, its: hb });
+      else if (!safe(a, b)) for (const [p, q] of [[a, b], [b, a]]) {
+        p.dir = Math.atan2(p.y - q.y, p.x - q.x);
+        p.safeFrom.set(q.id, time + 0.8);
+        p.bounceUntil = time + 0.4;
+      }
+    }
+
+    const cuts = new Map<Snake, { gone: Set<number>; by: Snake }>();
+    const heads = new Map<Snake, { value: number; victim: Snake }>();
+    for (const a of live) {
+      const H = a.body[0], ra = radius(H), far = ra + radius(MAX_CELL);
+      const minX = Math.min(a.x0, a.x) - far, maxX = Math.max(a.x0, a.x) + far;
+      const minY = Math.min(a.y0, a.y) - far, maxY = Math.max(a.y0, a.y) + far;
+      let victim: Snake | null = null, at = 0, bestT = Infinity, bestD = Infinity;
+      for (const b of live) {
+        if (a === b || met.has(pair(a, b)) || safe(a, b)) continue;
+        const { px, py, body } = b;
+        for (let i = 1; i < px.length; i++) {
+          const x = px[i], y = py[i];
+          if (x < minX || x > maxX || y < minY || y > maxY) continue;
+          const t = nearestOnPath(a.x0, a.y0, a.x, a.y, x, y);
+          const d = Math.hypot(a.x0 + (a.x - a.x0) * t - x, a.y0 + (a.y - a.y0) * t - y);
+          if (d > (ra + radius(body[i])) * TOUCH) continue;
+          if (t < bestT || (t === bestT && d < bestD)) [victim, at, bestT, bestD] = [b, i, t, d];
+        }
+      }
+      if (!victim) continue;
+      const c = victim.body[at];
+      if (H < c) {
+        kill(a, { why: 'side', by: victim, mine: H, its: c });
+        continue;
+      }
+      const cut = cuts.get(victim);
+      if (cut) cut.gone.add(at); else cuts.set(victim, { gone: new Set([at]), by: a });
+      heads.set(a, { value: H === c ? 0 : Math.max(1, H - Math.round(c * rules.spend)), victim });
+    }
+
+    for (const [b, { gone, by }] of cuts) {
+      const at = Math.min(...gone), lost = b.body.length - at;
+      for (let i = at; i < b.body.length; i++) {
+        if (gone.has(i)) this.burned += b.body[i];
+        else this.shed(b.px[i], b.py[i], b.body[i]);
+      }
+      b.body.length = b.ids.length = at;
+      this.events.push({ type: 'bite', by, victim: b, at, lost });
+    }
+    for (const [a, { value, victim }] of heads) {
+      a.safeFrom.set(victim.id, time + rules.grace);
+      this.burned += a.body[0] - value;
+      if (value) a.body[0] = value;
+      else {
+        a.body.shift();
+        a.ids.shift();
+        if (!a.body.length) kill(a, { why: 'burn', by: victim });
+      }
+    }
+    for (const s of new Set([...cuts.keys(), ...heads.keys()])) {
+      if (!s.run || dead.has(s)) continue;
+      // метод может поймать исключение и продолжить уже с настоящим телом
+      s.run.copy.reset(s.body);
+      this.advance(s, s.run, new ConcurrentModificationException());
+    }
+    for (const [s, death] of dead) this.die(s, death);
+    for (const s of live) if (s.alive) this.layout(s);
+  }
+
+  private die(s: Snake, death: Death): void {
+    for (let i = 0; i < s.body.length; i++) this.shed(s.px[i], s.py[i], s.body[i]);
+    for (const v of s.pending) this.shed(s.x, s.y, v);
+    this.events.push({ type: 'death', snake: s, death, body: s.body, life: this.time - s.bornAt });
+    s.alive = false;
+    s.run = null;
+    s.pending = [];
+    s.diedAt = this.time;
+  }
+
+  private eat(s: Snake): void {
+    const reach = radius(s.body[0]) + 14, { food } = this;
+    let grew = false;
+    for (let i = food.length - 1; i >= 0; i--) {
+      const f = food[i], dx = f.x - s.x, dy = f.y - s.y;
+      if (dx > reach || dx < -reach || dy > reach || dy < -reach || dx * dx + dy * dy > reach * reach) continue;
+      food[i] = food[food.length - 1];
+      food.pop();
+      if (s.run) s.pending.push(f.v);
+      else {
+        this.grow(s, f.v);
+        grew = true;
+      }
+    }
+    if (grew) this.layout(s);
+  }
+
+  step(): void {
+    this.tick++;
+    this.refillFood();
+    for (const s of this.snakes) if (s.alive && s.run) this.compute(s);
+    for (const s of this.snakes) if (s.alive) this.move(s);
+    this.collide();
+    for (const s of this.snakes) if (s.alive) this.eat(s);
+  }
+
+  /** Места в таблице: по сумме тела. */
+  ranking(): Snake[] {
+    return this.snakes.filter((s) => s.alive).sort((a, b) => b.sum - a.sum || a.id - b.id);
+  }
+}
