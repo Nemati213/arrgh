@@ -16,6 +16,7 @@
     bots: 9,
     anger: 50,      // насколько боты любят кусаться
     food: 250,
+    foodLife: 60,   // сколько секунд в среднем лежит еда, иначе поле зарастает мелочью
     foodSkew: 2,    // 1 это поровну крупной и мелкой, больше значит мельче
     startSum: 150,
     arena: 900,     // на десятерых, как 800 на восьмерых в packages/core
@@ -377,7 +378,12 @@
     }
 
     keepFood() {
-      const { food, foodSkew, arena } = this.cfg;
+      const { food, foodSkew, foodLife, arena } = this.cfg;
+      for (let n = Math.floor((this.food.length * DT) / foodLife + this.rng()); n > 0 && this.food.length; n--) {
+        const i = Math.floor(this.rng() * this.food.length);
+        this.food[i] = this.food[this.food.length - 1];
+        this.food.pop();
+      }
       if (this.food.length > food + 700) this.food.splice(0, this.food.length - food - 700);
       this.food = this.food.filter((f) => Math.hypot(f.x, f.y) < arena);
       while (this.food.length < food) {
