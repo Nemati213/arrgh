@@ -6,7 +6,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run && node --test prototype/game.test.js",
     "check": "tsc --noEmit",
     "arena": "node packages/bots/src/arena.ts",
     "breaker": "node packages/bots/src/breaker.ts",

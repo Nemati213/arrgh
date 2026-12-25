@@ -21,7 +21,7 @@
     ['startSum', 'Стартовая сумма', 30, 600, 10, ''],
     ['arena', 'Радиус поля', 600, 3000, 100, ''],
   ];
-  const STORE = 'slice-proto';
+  const STORE = 'slice-proto-2'; // новый ключ, чтобы старые сохранённые числа не перебили новые
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(STORE)) || {}; } catch { /* начнём с обычных чисел */ }
   const cfg = { ...G.DEFAULTS };
