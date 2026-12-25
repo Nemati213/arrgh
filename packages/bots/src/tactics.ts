@@ -46,4 +46,16 @@ export const TACTICS = {
   хвостоед: { ...BASE, food: 1.2, bite: 2.5, from: 0.66, calm: 'reload', hunt: 'reload' },
 } satisfies Record<string, Tactic>;
 export type TacticName = keyof typeof TACTICS;
+
+/**
+ * Характер тактики: что при настройке менять нельзя, иначе охотник превратится в сборщика.
+ * У чисел это границы, у методов список разрешённых.
+ */
+export const CHARACTER: Record<TacticName, { [K in keyof Tactic]?: Tactic[K] extends number ? [number, number] : (MethodName | null)[] }> = {
+  охотник: { bite: [2.5, 4], food: [0, 1], duel: [1, 3], from: [0, 0.3] },
+  сборщик: { bite: [0, 0.3], duel: [0, 0], food: [2, 4] },
+  черепаха: { minFood: [30, 60], bite: [0, 1] },
+  сортировщик: { calm: ['insertion', 'quick'], hunt: ['insertion', 'quick'], flee: ['insertion', 'quick', null] },
+  хвостоед: { from: [0.66, 0.9], bite: [2, 4] },
+};
 export const TACTIC_NAMES = Object.keys(TACTICS) as TacticName[];

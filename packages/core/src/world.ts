@@ -489,13 +489,14 @@ export class World {
       }
     }
     for (const s of new Set([...cuts.keys(), ...heads.keys()])) {
-      if (!s.run || dead.has(s)) continue;
+      if (dead.has(s)) continue;
+      this.layout(s);
+      if (!s.run) continue;
       // метод может поймать исключение и продолжить уже с настоящим телом
       s.run.copy.reset(s.body);
       this.advance(s, s.run, new ConcurrentModificationException());
     }
     for (const [s, death] of dead) this.die(s, death);
-    for (const s of live) if (s.alive) this.layout(s);
   }
 
   private die(s: Snake, death: Death): void {

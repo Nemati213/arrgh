@@ -2,7 +2,7 @@ import type { Rng, Rules } from '@slice/core';
 import type { MatchSetup } from './match.ts';
 import { LIBRARY, type MethodName } from './methods.ts';
 import type { Pool } from './pool.ts';
-import { TACTICS, TACTIC_NAMES, type Tactic } from './tactics.ts';
+import { CHARACTER, TACTICS, TACTIC_NAMES, type Tactic, type TacticName } from './tactics.ts';
 
 /** Границы, в которых взломщик крутит каждое число тактики. */
 const RANGE: Record<{ [K in keyof Tactic]: Tactic[K] extends number ? K : never }[keyof Tactic], [number, number]> = {
@@ -40,6 +40,17 @@ export function mutate(t: Tactic, rng: Rng, merge: boolean): Tactic {
   return out;
 }
 
+/** Вернуть тактику в границы её характера. */
+export function inCharacter(t: Tactic, name: TacticName): Tactic {
+  const out: Record<string, unknown> = { ...t };
+  for (const [key, limit] of Object.entries(CHARACTER[name])) {
+    const now = out[key];
+    if (typeof now === 'number') out[key] = Math.min(limit[1] as number, Math.max(limit[0] as number, now));
+    else if (!(limit as unknown[]).includes(now)) out[key] = limit[0];
+  }
+  return out as unknown as Tactic;
+}
+
 export interface Score {
   tactic: Tactic;
   /** Доля боёв, где кончил первым. При равной силе на восьмерых вышло бы 12,5%. */
@@ -48,11 +59,13 @@ export interface Score {
   strength: number;
 }
 
-/** Каждый кандидат играет один против семерых обычных. Бои у всех кандидатов одинаковые. */
-export async function evaluate(pool: Pool, tactics: Tactic[], matches: number, seed: number, rules: Partial<Rules>): Promise<Score[]> {
+/** Каждый кандидат играет один против семерых из field. Бои у всех кандидатов одинаковые. */
+export async function evaluate(
+  pool: Pool, tactics: Tactic[], matches: number, seed: number, rules: Partial<Rules>, field: Record<TacticName, Tactic> = TACTICS,
+): Promise<Score[]> {
   const setups: MatchSetup[] = [];
   for (const t of tactics) for (let m = 0; m < matches; m++) {
-    const seats: Tactic[] = Array.from({ length: 8 }, (_, i) => TACTICS[TACTIC_NAMES[(i + m * 3) % TACTIC_NAMES.length]]);
+    const seats: Tactic[] = Array.from({ length: 8 }, (_, i) => field[TACTIC_NAMES[(i + m * 3) % TACTIC_NAMES.length]]);
     seats[m % 8] = t;
     setups.push({ rules, seed: seed + m, seconds: 300, seats });
   }

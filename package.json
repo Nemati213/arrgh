@@ -9,7 +9,8 @@
     "test": "vitest run",
     "check": "tsc --noEmit",
     "arena": "node packages/bots/src/arena.ts",
-    "breaker": "node packages/bots/src/breaker.ts"
+    "breaker": "node packages/bots/src/breaker.ts",
+    "tune": "node packages/bots/src/tune.ts"
   },
   "engines": {
     "node": ">=24"
