@@ -21,23 +21,23 @@ export interface Rules {
   foodSkew: number;
   /** Сумма тела в начале жизни. */
   startSum: number;
-  /** Радиус поля. */
+  /** Радиус поля. 800 рассчитано на восьмерых, для другого числа змей площадь на змею держать той же. */
   arena: number;
   /** Разрешены ли a.merge и a.split. */
   merge: boolean;
 }
 
 export const RULES: Readonly<Rules> = {
-  cpu: 300,
+  cpu: 150,
   speed: 190,
   slowAt99: 0.6,
   turn: 4.5,
   spend: 1,
   grace: 0.5,
-  food: 320,
+  food: 200,
   foodSkew: 2,
   startSum: 150,
-  arena: 1500,
+  arena: 800,
   merge: false,
 };
 

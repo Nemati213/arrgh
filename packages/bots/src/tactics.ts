@@ -33,17 +33,13 @@ export interface Tactic {
   dropBelow: number;
 }
 
-const BASE: Tactic = {
-  food: 1, taste: 0.5, minFood: 0, bite: 1, from: 0, thrift: 1, duel: 0.5, fear: 170, care: 8,
-  hunt: null, calm: null, flee: null, maxLength: 999, dropBelow: 0,
-};
-
+/** Настроены через npm run tune под нынешние правила. Меняются правила, тактики надо настроить заново. */
 export const TACTICS = {
-  охотник: { ...BASE, food: 0.8, bite: 3, duel: 2, fear: 120, hunt: 'reload', calm: 'reload', flee: 'reload' },
-  сборщик: { ...BASE, food: 3, bite: 0.2, duel: 0, fear: 260, care: 14, calm: 'light', flee: 'light' },
-  черепаха: { ...BASE, food: 2, taste: 1, minFood: 35, bite: 0.6, fear: 110, calm: 'insertion', dropBelow: 20 },
-  сортировщик: { ...BASE, food: 2, bite: 1.5, calm: 'insertion', hunt: 'insertion' },
-  хвостоед: { ...BASE, food: 1.2, bite: 2.5, from: 0.66, calm: 'reload', hunt: 'reload' },
+  охотник: { food: 1, taste: 1.42, minFood: 13.65, bite: 2.5, from: 0.28, thrift: 0.92, duel: 1, fear: 364.19, care: 1.29, maxLength: 999, dropBelow: 13.29, hunt: 'insertion', calm: 'quick', flee: 'reload' },
+  сборщик: { food: 2, taste: 1.42, minFood: 15.04, bite: 0.3, from: 0.54, thrift: 3.41, duel: 0, fear: 363.4, care: 2.22, maxLength: 999, dropBelow: 19.74, hunt: 'quick', calm: 'quick', flee: 'insertion' },
+  черепаха: { food: 1, taste: 1.42, minFood: 30, bite: 1, from: 0.28, thrift: 0.92, duel: 1, fear: 364.19, care: 1.29, maxLength: 999, dropBelow: 13.29, hunt: 'insertion', calm: 'quick', flee: 'reload' },
+  сортировщик: { food: 2, taste: 1.5, minFood: 30, bite: 0.18, from: 0, thrift: 0.92, duel: 0, fear: 280.48, care: 0, maxLength: 102.62, dropBelow: 0, hunt: 'insertion', calm: 'quick', flee: null },
+  хвостоед: { food: 1, taste: 1.42, minFood: 13.65, bite: 2.5, from: 0.66, thrift: 0.92, duel: 1, fear: 364.19, care: 1.29, maxLength: 999, dropBelow: 13.29, hunt: 'insertion', calm: 'quick', flee: 'reload' },
 } satisfies Record<string, Tactic>;
 export type TacticName = keyof typeof TACTICS;
 
