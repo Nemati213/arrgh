@@ -170,6 +170,18 @@ describe('еда', () => {
     expect(s.body).toEqual([20, 17, 5, 9]);
   });
 
+  it('залежавшаяся мелочь сменяется новой едой', () => {
+    const w = new World({ food: 200, foodLife: 60 }, 1);
+    for (let i = 0; i < 200; i++) w.putFood((i % 20) * 30 - 300, Math.floor(i / 20) * 30 - 150, 1);
+    steps(w, 30 * 60);
+    const left = w.food.filter((f) => f.v === 1).length;
+    // за среднее время жизни уходит примерно две трети, ещё немного единиц приходит заново
+    expect(left).toBeGreaterThan(50);
+    expect(left).toBeLessThan(120);
+    expect(w.food.length).toBe(200);
+    expect(w.came - w.burned).toBe(present(w));
+  });
+
   it('поле держит заданное количество еды', () => {
     const w = new World({ food: 50 }, 1);
     w.step();

@@ -213,8 +213,10 @@ export class World {
   }
 
   private refillFood(): void {
-    const { food: need, foodSkew, arena } = this.rules;
-    const limit = need + EXTRA_FOOD;
+    const { food: need, foodSkew, foodLife, arena } = this.rules;
+    // целая часть пропадает всегда, дробная с такой вероятностью
+    const stale = Math.floor((this.food.length * DT) / foodLife + this.rng());
+    const limit = Math.min(need + EXTRA_FOOD, this.food.length - stale);
     while (this.food.length > limit) {
       const f = this.food[Math.floor(this.rng() * this.food.length)];
       this.burned += f.v;

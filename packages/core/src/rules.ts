@@ -19,6 +19,8 @@ export interface Rules {
   food: number;
   /** 1 это поровну крупной и мелкой еды, больше значит мельче. */
   foodSkew: number;
+  /** Сколько секунд в среднем лежит еда, пока не пропадёт. Иначе поле зарастает мелочью, которую никто не ест. */
+  foodLife: number;
   /** Сумма тела в начале жизни. */
   startSum: number;
   /** Радиус поля. 800 рассчитано на восьмерых, для другого числа змей площадь на змею держать той же. */
@@ -36,6 +38,7 @@ export const RULES: Readonly<Rules> = {
   grace: 0.5,
   food: 200,
   foodSkew: 2,
+  foodLife: 60,
   startSum: 150,
   arena: 800,
   merge: false,
