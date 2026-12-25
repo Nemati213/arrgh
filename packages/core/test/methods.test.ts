@@ -168,6 +168,20 @@ describe('такты и кнопки', () => {
     expect(s.run!.method).toBe(reload);
   });
 
+  it('сброс хвоста сразу после другого метода роняет еду на поле, а не в никуда', () => {
+    const w = quiet({ cpu: 30 });
+    const s = put(w, 0, 0, 0, [9, 8, 7, 6, 5]);
+    w.control(s, { dir: 0, button: 2 });
+    for (let i = 0; i < 12; i++) w.putFood(20 + i, 0, 1);
+    w.step();
+    expect(s.pending.length).toBeGreaterThan(5);
+    w.rules.cpu = 1e7;
+    w.control(s, { dir: 0, button: 4 });
+    w.step();
+    expect(w.food.length).toBeGreaterThan(0);
+    for (const f of w.food) expect(Number.isFinite(f.x + f.y)).toBe(true);
+  });
+
   it('бесконечный цикл не вешает игру, даже если он бесплатный', () => {
     const w = quiet();
     const s = put(w, 0, 0, 0, [1, 2]);

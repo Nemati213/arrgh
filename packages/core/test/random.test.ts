@@ -10,9 +10,9 @@ const legal = (s: Snake): boolean =>
   s.body.length > 0 && s.ids.length === s.body.length && s.body.every((v) => Number.isInteger(v) && v >= 1 && v <= 99);
 
 describe('случайные проверки', () => {
-  it('никакой код не прибавляет сумму', () => {
+  it('никакой код не прибавляет сумму', async () => {
     const op = fc.tuple(fc.constantFrom('set', 'swap', 'pop', 'append', 'merge', 'split'), fc.nat(12), fc.nat(12), fc.integer({ min: -5, max: 200 }));
-    fc.assert(fc.property(body, fc.array(op, { maxLength: 25 }), (start, ops) => {
+    await fc.assert(fc.property(body, fc.array(op, { maxLength: 25 }), (start, ops) => {
       const w = quiet({ cpu: 1e7, merge: true });
       const s = put(w, 0, 0, 0, start);
       w.press(s, method(function* (a) {
@@ -35,9 +35,9 @@ describe('случайные проверки', () => {
     }), { numRuns: 500 });
   });
 
-  it('порядок змей в списке не влияет на исход свалки', () => {
+  it('порядок змей в списке не влияет на исход свалки', async () => {
     const snake = fc.record({ x: fc.integer({ min: -70, max: 70 }), y: fc.integer({ min: -70, max: 70 }), dir: fc.double({ min: -3, max: 3, noNaN: true }), body });
-    fc.assert(fc.property(fc.array(snake, { minLength: 2, maxLength: 5 }), fc.nat(), (list, shift) => {
+    await fc.assert(fc.property(fc.array(snake, { minLength: 2, maxLength: 5 }), fc.nat(), (list, shift) => {
       const play = (turn: number): unknown => {
         const w = quiet();
         const all = list.map((s, i) => put(w, s.x, s.y, s.dir, s.body, String(i)));
@@ -51,8 +51,8 @@ describe('случайные проверки', () => {
     }), { numRuns: 500 });
   });
 
-  it('сумма на поле сходится с тем, что пришло и сгорело', () => {
-    fc.assert(fc.property(fc.integer(), (seed) => {
+  it('сумма на поле сходится с тем, что пришло и сгорело', async () => {
+    await fc.assert(fc.property(fc.integer(), (seed) => {
       const w = new World({ food: 150, arena: 500, merge: true }, seed);
       const all = Array.from({ length: 8 }, (_, i) => w.add(String(i)));
       for (let t = 0; t < 400; t++) {

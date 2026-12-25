@@ -8,7 +8,12 @@ export class ConcurrentModificationException extends Error {
   override name = 'ConcurrentModificationException';
 }
 
-export interface Food { x: number; y: number; v: number }
+export interface Food { x: number; y: number; v: number; /** место в списке еды */ at: number }
+
+/** Сетка, по которой ищем еду рядом: столько квадратов на столько же. */
+const SIDE = 30;
+/** Расстояние между точками следа. При самом крутом повороте срезает меньше точки поля. */
+const TRAIL = 14;
 
 /** Управление одинаковое у мыши, бота и игрока по сети: куда ползти и какая кнопка нажата (0 это никакая). */
 export interface Input { dir: number; button: number }
@@ -64,6 +69,11 @@ export class Snake {
   slot: number[] = [];
   px: number[] = [];
   py: number[] = [];
+  /** Прямоугольник, в котором лежит всё тело. */
+  minX = 0;
+  maxX = 0;
+  minY = 0;
+  maxY = 0;
   bornAt = 0;
   diedAt = -Infinity;
   bounceUntil = 0;
@@ -89,12 +99,16 @@ export class World {
   /** Сколько суммы пришло на поле и сколько сгорело. Разница всегда лежит в телах и еде. */
   came = 0;
   burned = 0;
+  private grid: Food[][] = [];
+  private square: number;
   private nextSnake = 1;
   private nextCell = 1;
 
   constructor(rules: Partial<Rules> = {}, seed = 1) {
     this.rules = { ...RULES, ...rules };
     this.rng = makeRng(seed);
+    this.square = (this.rules.arena * 2) / SIDE;
+    for (let i = 0; i < SIDE * SIDE; i++) this.grid.push([]);
   }
 
   get time(): number { return this.tick * DT; }
@@ -164,15 +178,47 @@ export class World {
   }
 
   putFood(x: number, y: number, v: number): void {
-    this.food.push({ x, y, v });
+    this.lay(x, y, v);
     this.came += v;
+  }
+
+  private line(x: number): number {
+    return Math.max(0, Math.min(SIDE - 1, Math.floor((x + this.rules.arena) / this.square)));
+  }
+
+  private lay(x: number, y: number, v: number): void {
+    const f: Food = { x, y, v, at: this.food.length };
+    this.food.push(f);
+    this.grid[this.line(y) * SIDE + this.line(x)].push(f);
+  }
+
+  private take(f: Food): void {
+    const last = this.food.pop()!;
+    if (last !== f) {
+      this.food[f.at] = last;
+      last.at = f.at;
+    }
+    const box = this.grid[this.line(f.y) * SIDE + this.line(f.x)];
+    box[box.indexOf(f)] = box[box.length - 1];
+    box.pop();
+  }
+
+  /** Вся еда в квадрате вокруг точки. */
+  foodNear(x: number, y: number, reach: number): Food[] {
+    const out: Food[] = [], x1 = this.line(x + reach), y1 = this.line(y + reach);
+    for (let gy = this.line(y - reach); gy <= y1; gy++) for (let gx = this.line(x - reach); gx <= x1; gx++) {
+      for (const f of this.grid[gy * SIDE + gx]) if (Math.abs(f.x - x) <= reach && Math.abs(f.y - y) <= reach) out.push(f);
+    }
+    return out;
   }
 
   private refillFood(): void {
     const { food: need, foodSkew, arena } = this.rules;
     const limit = need + EXTRA_FOOD;
-    if (this.food.length > limit) {
-      for (const f of this.food.splice(0, this.food.length - limit)) this.burned += f.v;
+    while (this.food.length > limit) {
+      const f = this.food[Math.floor(this.rng() * this.food.length)];
+      this.burned += f.v;
+      this.take(f);
     }
     while (this.food.length < need) {
       const a = this.rng() * TAU, r = Math.sqrt(this.rng()) * arena * 0.96;
@@ -189,7 +235,7 @@ export class World {
       fx *= max / d;
       fy *= max / d;
     }
-    this.food.push({ x: fx, y: fy, v });
+    this.lay(fx, fy, v);
   }
 
   // ------------------------------------------------------------ методы
@@ -259,15 +305,21 @@ export class World {
       newIds[i] = spare.get(order[i])?.shift() ?? this.nextCell++;
       odd--;
     }
+    const resized = n !== body.length;
     s.body = order.slice();
     s.ids = newIds;
+    // у каждой клетки всегда есть место на поле, иначе упавшая еда окажется нигде
+    if (resized) this.layout(s);
   }
 
   private endRun(s: Snake, end: RunEnd): void {
     const run = s.run!;
     s.run = null;
-    for (const v of s.pending) this.grow(s, v);
-    s.pending = [];
+    if (s.pending.length) {
+      for (const v of s.pending) this.grow(s, v);
+      s.pending = [];
+      this.layout(s);
+    }
     this.events.push({ type: 'run', snake: s, method: run.method, end, ticks: run.ticks, line: run.op[1] });
   }
 
@@ -307,16 +359,25 @@ export class World {
   private layout(s: Snake): void {
     const { body, slot, px, py, trailX: tx, trailY: ty, trailD: td } = s, n = body.length;
     slot.length = px.length = py.length = n;
-    let k = td.length - 1, at = 0;
+    let k = td.length - 1, at = 0, minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (let i = 0; i < n; i++) {
       if (i) at += gap(body[i - 1], body[i]);
       const d = s.dist - at;
       while (k > 1 && td[k - 1] > d) k--;
       const f = Math.max(0, (d - td[k - 1]) / (td[k] - td[k - 1]));
+      const x = tx[k - 1] + (tx[k] - tx[k - 1]) * f, y = ty[k - 1] + (ty[k] - ty[k - 1]) * f;
       slot[i] = at;
-      px[i] = tx[k - 1] + (tx[k] - tx[k - 1]) * f;
-      py[i] = ty[k - 1] + (ty[k] - ty[k - 1]) * f;
+      px[i] = x;
+      py[i] = y;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
     }
+    s.minX = minX;
+    s.maxX = maxX;
+    s.minY = minY;
+    s.maxY = maxY;
   }
 
   private move(s: Snake): void {
@@ -329,9 +390,11 @@ export class World {
     s.x += Math.cos(s.dir) * step;
     s.y += Math.sin(s.dir) * step;
     s.dist += step;
-    s.trailX.push(s.x);
-    s.trailY.push(s.y);
-    s.trailD.push(s.dist);
+    // последняя точка следа едет вместе с головой, новая ставится раз в TRAIL
+    const last = s.trailD.length - 1, at = s.dist - s.trailD[last - 1] < TRAIL ? last : last + 1;
+    s.trailX[at] = s.x;
+    s.trailY[at] = s.y;
+    s.trailD[at] = s.dist;
     // запас следа за хвостом, чтобы новой еде было куда прилипнуть
     if (s.trailD.length > 100 && s.trailD[60] < s.dist - s.slot[s.slot.length - 1] - 500) {
       s.trailX.splice(0, 60);
@@ -383,7 +446,8 @@ export class World {
       const minY = Math.min(a.y0, a.y) - far, maxY = Math.max(a.y0, a.y) + far;
       let victim: Snake | null = null, at = 0, bestT = Infinity, bestD = Infinity;
       for (const b of live) {
-        if (a === b || met.has(pair(a, b)) || safe(a, b)) continue;
+        if (a === b || b.minX > maxX || b.maxX < minX || b.minY > maxY || b.maxY < minY) continue;
+        if (met.has(pair(a, b)) || safe(a, b)) continue;
         const { px, py, body } = b;
         for (let i = 1; i < px.length; i++) {
           const x = px[i], y = py[i];
@@ -445,13 +509,11 @@ export class World {
   }
 
   private eat(s: Snake): void {
-    const reach = radius(s.body[0]) + 14, { food } = this;
+    const reach = radius(s.body[0]) + 14;
     let grew = false;
-    for (let i = food.length - 1; i >= 0; i--) {
-      const f = food[i], dx = f.x - s.x, dy = f.y - s.y;
-      if (dx > reach || dx < -reach || dy > reach || dy < -reach || dx * dx + dy * dy > reach * reach) continue;
-      food[i] = food[food.length - 1];
-      food.pop();
+    for (const f of this.foodNear(s.x, s.y, reach)) {
+      if (Math.hypot(f.x - s.x, f.y - s.y) > reach) continue;
+      this.take(f);
       if (s.run) s.pending.push(f.v);
       else {
         this.grow(s, f.v);

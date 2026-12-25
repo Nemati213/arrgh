@@ -1,0 +1,54 @@
+import type { MatchResult, MatchSetup } from './match.ts';
+import { TACTICS, TACTIC_NAMES, type TacticName } from './tactics.ts';
+import type { Rules } from '@slice/core';
+
+/** Бои на восьмерых: каждая тактика хотя бы одна, трое лишних меняются по кругу, так что мест у всех поровну. */
+export function mixedMatches(matches: number, seed: number, seconds: number, rules: Partial<Rules>): { setups: MatchSetup[]; names: TacticName[][] } {
+  const setups: MatchSetup[] = [], names: TacticName[][] = [], n = TACTIC_NAMES.length;
+  for (let m = 0; m < matches; m++) {
+    const seats = Array.from({ length: 8 }, (_, i) => TACTIC_NAMES[(i < n ? i + m : i - n + m * (8 - n)) % n]);
+    names.push(seats);
+    setups.push({ rules, seed: seed + m, seconds, seats: seats.map((t) => TACTICS[t]) });
+  }
+  return { setups, names };
+}
+
+export interface Report {
+  matches: number;
+  /** Доля боёв, где тактика кончила первой. */
+  first: Record<string, number>;
+  /** Сколько в среднем живёт змея, которая хотя бы 5 секунд была первой. */
+  leaderLife: number;
+  /** Сколько таких лидеров умерло за замер. */
+  leaderDeaths: number;
+  meanLife: number;
+  topSum: number;
+  topLength: number;
+  deaths: Record<string, number>;
+  runs: Record<string, number>;
+  bites: number;
+}
+
+// Кто дожил до конца замера, прожил бы ещё. Поэтому делим всё прожитое время на число смертей.
+const lifeOf = (lives: { life: number; died: boolean }[]): number =>
+  lives.reduce((n, l) => n + l.life, 0) / Math.max(1, lives.filter((l) => l.died).length);
+
+export function report(results: MatchResult[], names: string[][]): Report {
+  const first: Record<string, number> = {}, deaths: Record<string, number> = {}, runs: Record<string, number> = {};
+  for (const n of names.flat()) first[n] ??= 0;
+  const add = (to: Record<string, number>, from: Record<string, number>): void => {
+    for (const k in from) to[k] = (to[k] ?? 0) + from[k];
+  };
+  results.forEach((r, i) => {
+    if (r.winner >= 0) first[names[i][r.winner]] += 1 / results.length;
+    add(deaths, r.deaths);
+    add(runs, r.runs);
+  });
+  const lives = results.flatMap((r) => r.lives), leaders = lives.filter((l) => l.led >= 5);
+  const mean = (f: (r: MatchResult) => number): number => results.reduce((n, r) => n + f(r), 0) / results.length;
+  return {
+    matches: results.length, first, deaths, runs,
+    leaderLife: lifeOf(leaders), leaderDeaths: leaders.filter((l) => l.died).length, meanLife: lifeOf(lives),
+    topSum: mean((r) => Math.max(...r.sums)), topLength: mean((r) => r.lengths[r.winner] ?? 0), bites: mean((r) => r.bites),
+  };
+}
