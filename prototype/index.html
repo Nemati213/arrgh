@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<!-- Собрано из page.html, game.js и ui.js. Править их, потом node prototype/build.js -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Слайс: прототип</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0c0f16; color: #dfe5f0; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+  .box { position: fixed; background: rgba(16, 20, 30, .84); border: 1px solid #2a3244; border-radius: 8px; padding: 10px 12px; }
+  .pass { pointer-events: none; }
+  #me { left: 12px; top: 12px; min-width: 170px; }
+  #me b { font-size: 26px; line-height: 1.1; display: block; }
+  #me .row { display: flex; justify-content: space-between; gap: 16px; color: #9aa6bd; }
+  #me .row span:last-child { color: #dfe5f0; font-variant-numeric: tabular-nums; }
+  #top { left: 12px; top: 176px; min-width: 170px; }
+  #top div { display: flex; justify-content: space-between; gap: 14px; color: #9aa6bd; font-variant-numeric: tabular-nums; }
+  #top div.my { color: #fff; font-weight: 600; }
+
+  #bottom { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 10px; align-items: flex-end; pointer-events: none; }
+  #code { position: static; width: 360px; min-height: 172px; font: 13px/1.5 Consolas, monospace; white-space: pre; }
+  #code .ln { padding: 0 6px; margin: 0 -6px; border-radius: 3px; color: #8d98ad; }
+  #code .ln.on { background: #35507f; color: #fff; }
+  #code .ln.bad { background: #7a2530; color: #fff; }
+  #code .foot { margin-top: 6px; color: #9aa6bd; font-family: "Segoe UI", sans-serif; }
+  #code .foot.bad { color: #ff8d98; }
+  #keys { display: flex; gap: 8px; pointer-events: auto; }
+  #keys button { width: 118px; text-align: left; background: rgba(16, 20, 30, .9); color: #dfe5f0; border: 1px solid #2a3244; border-radius: 8px; padding: 8px 10px; font: inherit; cursor: pointer; }
+  #keys button:hover { border-color: #5a77b5; }
+  #keys button.run { border-color: #7fb0ff; background: #22365a; }
+  #keys kbd { float: right; font: 600 13px Consolas, monospace; color: #7fb0ff; }
+  #keys small { display: block; color: #9aa6bd; }
+
+  #panel { right: 12px; top: 12px; width: 268px; max-height: calc(100% - 24px); overflow: auto; }
+  #panel summary { cursor: pointer; font-weight: 600; }
+  #panel label { display: block; margin-top: 9px; }
+  #panel label span { display: flex; justify-content: space-between; gap: 8px; }
+  #panel output { color: #7fb0ff; font-variant-numeric: tabular-nums; }
+  #panel input[type=range] { width: 100%; margin: 2px 0 0; accent-color: #7fb0ff; }
+  #panel label.check { display: flex; gap: 8px; align-items: center; }
+  #panel .btns { display: flex; gap: 8px; margin-top: 12px; }
+  .btn { background: #22365a; color: #fff; border: 1px solid #3d5c96; border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  .btn:hover { background: #2c4674; }
+
+  #screen { inset: 0; margin: auto; width: min(500px, calc(100% - 32px)); height: fit-content; max-height: calc(100% - 32px); overflow: auto; padding: 22px 26px; background: rgba(16, 20, 30, .95); }
+  #screen h1 { margin: 0 0 8px; font-size: 24px; }
+  #screen p, #screen ul { margin: 8px 0; }
+  #screen ul { padding-left: 20px; }
+  #screen li { margin: 4px 0; }
+  #screen .btn { margin-top: 10px; font-size: 16px; padding: 9px 20px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 1080px) { #panel { max-height: calc(100% - 150px); } #code { width: 300px; } #keys { display: grid; grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 720px) { #code { display: none; } #top { display: none; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="me" class="box pass"></div>
+<div id="top" class="box pass"></div>
+
+<div id="bottom">
+  <div id="code" class="box"></div>
+  <div id="keys"></div>
+</div>
+
+<details id="panel" class="box">
+  <summary>Ползунки</summary>
+  <div id="sliders"></div>
+  <label class="check"><input type="checkbox" id="hint" checked> Подсвечивать, кого можно кусать</label>
+  <div class="btns">
+    <button class="btn" id="copy">Скопировать</button>
+    <button class="btn" id="reset">Сбросить</button>
+  </div>
+</details>
+
+<div id="screen" class="box"></div>
+
+<script>
+// Прототип этапа 0, на выброс. Правила, методы и боты. Без браузера: страница и тесты берут одно и то же.
+(function (root) {
+  'use strict';
+
+  const DT = 1 / 30;
+  const TAU = Math.PI * 2;
+
+  // Всё, что здесь лежит, вынесено в ползунки.
+  const DEFAULTS = {
+    cpu: 300,       // тактов в секунду, у всех одинаково
+    speed: 190,     // скорость при голове до 10
+    slow99: 60,     // % скорости при голове 99
+    turn: 4.5,      // поворот, радиан в секунду
+    spend: 100,     // сколько % от откушенной клетки теряет голова
+    grace: 0.5,     // сколько секунд после укуса та же змея тебе не опасна
+    bots: 9,
+    anger: 50,      // насколько боты любят кусаться
+    food: 320,
+    foodSkew: 2,    // 1 это поровну крупной и мелкой, больше значит мельче
+    startSum: 150,
+    arena: 1500,
+  };
+
+  const radius = (v) => 12 + 16 * Math.pow(v / 99, 0.7);
+  const gap = (v, w) => 0.85 * (radius(v) + radius(w));
+  const TOUCH = 0.75; // круги должны заметно наехать друг на друга
+
+  function speedOf(head, cfg) {
+    const k = Math.min(1, Math.max(0, (head - 10) / 89));
+    return cfg.speed * (1 - k * (1 - cfg.slow99 / 100));
+  }
+
+  // Как сравниваются списки в Python.
+  function lexCompare(a, b) {
+    const n = Math.min(a.length, b.length);
+    for (let i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] - b[i];
+    return a.length - b.length;
+  }
+
+  function makeRng(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const angleDiff = (a, b) => {
+    let d = (a - b) % TAU;
+    if (d > Math.PI) d -= TAU;
+    if (d < -Math.PI) d += TAU;
+    return d;
+  };
+
+  // Ближайшая к точке c точка отрезка p→q: доля пути и расстояние.
+  function segPoint(px, py, qx, qy, cx, cy) {
+    const dx = qx - px, dy = qy - py;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.min(1, Math.max(0, ((cx - px) * dx + (cy - py) * dy) / len2)) : 0;
+    return { t, d: Math.hypot(px + dx * t - cx, py + dy * t - cy) };
+  }
+
+  // ---------------------------------------------------------------- методы
+  // Каждый yield это [цена в тактах, номер строки кода, индексы, на которые смотрим].
+  // Действие после yield происходит, только когда цена оплачена.
+  const METHODS = {
+    reload: {
+      title: 'reload', hint: 'крупную в голову',
+      code: [
+        'def reload(a):',
+        '    best = 0',
+        '    for i in range(1, len(a)):',
+        '        if a[i] > a[best]:',
+        '            best = i',
+        '    a[0], a[best] = a[best], a[0]',
+      ],
+      *gen(a) {
+        yield [1, 1];
+        let best = 0;
+        yield [1, 2];
+        for (let i = 1; i < a.length; i++) {
+          yield [2, 2];
+          yield [3, 3, i, best];
+          if (a.get(i) > a.get(best)) {
+            yield [1, 4];
+            best = i;
+          }
+        }
+        yield [6, 5, 0, best];
+        a.swap(0, best);
+      },
+    },
+    insertion: {
+      title: 'вставками', hint: 'по убыванию',
+      code: [
+        'def insertion(a):',
+        '    for i in range(1, len(a)):',
+        '        j = i',
+        '        while j > 0 and a[j - 1] < a[j]:',
+        '            a[j - 1], a[j] = a[j], a[j - 1]',
+        '            j -= 1',
+      ],
+      *gen(a) {
+        yield [1, 1];
+        for (let i = 1; i < a.length; i++) {
+          yield [2, 1];
+          yield [1, 2];
+          let j = i;
+          for (;;) {
+            if (j <= 0) { yield [2, 3]; break; }
+            yield [6, 3, j - 1, j];
+            if (!(a.get(j - 1) < a.get(j))) break;
+            yield [8, 4, j - 1, j];
+            a.swap(j - 1, j);
+            yield [2, 5];
+            j--;
+          }
+        }
+      },
+    },
+    reverse: {
+      title: 'разворот', hint: 'хвост вперёд',
+      code: [
+        'def reverse(a):',
+        '    i, j = 0, len(a) - 1',
+        '    while i < j:',
+        '        a[i], a[j] = a[j], a[i]',
+        '        i += 1',
+        '        j -= 1',
+      ],
+      *gen(a) {
+        yield [4, 1];
+        let i = 0, j = a.length - 1;
+        for (;;) {
+          yield [1, 2];
+          if (!(i < j)) break;
+          yield [6, 3, i, j];
+          a.swap(i, j);
+          yield [2, 4];
+          i++;
+          yield [2, 5];
+          j--;
+        }
+      },
+    },
+    drop: {
+      title: 'сброс хвоста', hint: 'минус четверть',
+      code: [
+        'def drop(a):',
+        '    for _ in range(len(a) // 4):',
+        '        a.pop()',
+      ],
+      *gen(a) {
+        yield [2, 1];
+        for (let k = a.length >> 2; k > 0; k--) {
+          yield [2, 1];
+          yield [1, 2, a.length - 1];
+          a.pop();
+        }
+      },
+    },
+  };
+  const KEYS = ['reload', 'insertion', 'reverse', 'drop'];
+
+  // Рабочая копия. delta считает, на сколько набор чисел отличается от тела.
+  class Copy {
+    constructor(values) {
+      this.v = values.slice();
+      this.delta = new Map();
+      this.off = 0;
+      this.dirty = false;
+    }
+    get length() { return this.v.length; }
+    get(i) { return this.v[i]; }
+    bump(v, by) {
+      const old = this.delta.get(v) || 0, now = old + by;
+      this.delta.set(v, now);
+      if (!old && now) this.off++;
+      if (old && !now) this.off--;
+      this.dirty = true;
+    }
+    set(i, v) { this.bump(this.v[i], -1); this.v[i] = v; this.bump(v, 1); }
+    swap(i, j) {
+      const t = this.v[i];
+      this.v[i] = this.v[j];
+      this.v[j] = t;
+      this.dirty = true;
+    }
+    pop() { const v = this.v.pop(); this.bump(v, -1); return v; }
+    get sameSet() { return this.off === 0; }
+    get hasExtra() { for (const d of this.delta.values()) if (d > 0) return true; return false; }
+  }
+
+  // Сколько тактов займёт метод на таком теле.
+  function estimate(name, values) {
+    let ticks = 0;
+    for (const op of METHODS[name].gen(new Copy(values))) ticks += op[0];
+    return ticks;
+  }
+
+  // ---------------------------------------------------------------- боты
+  const TACTICS = {
+    hunter: { title: 'Охотник', food: 1, bite: 3 },
+    collector: { title: 'Сборщик', food: 2.5, bite: 0.4 },
+    sorter: { title: 'Сортировщик', food: 2, bite: 1.5 },
+    tail: { title: 'Хвостоед', food: 1.2, bite: 2.5, onlyTail: true },
+  };
+  const TACTIC_LIST = Object.keys(TACTICS);
+
+  function think(w, s) {
+    const cfg = w.cfg, tac = TACTICS[s.tactic], H = s.cells[0].v, VIEW = 520;
+    let bestW = 0, tx = 0, ty = 0;
+    // Внутрь круга разворота не довернуть, иначе бот вечно кружит вокруг такой цели.
+    const turnR = speedOf(H, cfg) / cfg.turn, side = s.dir + Math.PI / 2;
+    const cx = Math.cos(side) * turnR, cy = Math.sin(side) * turnR, blind = turnR - 22;
+    const consider = (weight, x, y) => {
+      const d = Math.hypot(x - s.x, y - s.y);
+      if (d > VIEW) return;
+      if (Math.hypot(x - s.x - cx, y - s.y - cy) < blind || Math.hypot(x - s.x + cx, y - s.y + cy) < blind) return;
+      const turn = Math.cos(angleDiff(Math.atan2(y - s.y, x - s.x), s.dir));
+      const score = weight * (1.3 + turn) / (d + 70);
+      if (score > bestW) { bestW = score; tx = x; ty = y; }
+    };
+    for (const f of w.food) consider(tac.food * Math.sqrt(f.v), f.x, f.y);
+
+    const threats = [];
+    let hunted = false;
+    const biteK = tac.bite * cfg.anger / 50;
+    const mySpeed = speedOf(H, cfg);
+    for (const e of w.snakes) {
+      if (e === s || !e.alive) continue;
+      const n = e.cells.length;
+      const dHead = Math.hypot(e.x - s.x, e.y - s.y);
+      if (dHead > VIEW + e.slot[n - 1]) continue;
+      const beatsMe = lexCompare(w.values(e), w.values(s)) > 0;
+      if (dHead < 300) {
+        if (beatsMe) {
+          hunted = true;
+          threats.push(e.x + Math.cos(e.dir) * 50, e.y + Math.sin(e.dir) * 50, 95);
+        } else if (biteK) consider(biteK * Math.sqrt(w.sum(e)) * 0.5, e.x, e.y);
+      }
+      let tailSum = 0;
+      const eSpeed = speedOf(e.cells[0].v, cfg);
+      for (let i = n - 1; i >= 1; i--) {
+        const c = e.cells[i].v, d = Math.hypot(e.px[i] - s.x, e.py[i] - s.y);
+        if (c >= H) {
+          if (d < 260) threats.push(e.px[i], e.py[i], radius(c) + radius(H) + 6);
+        } else if (biteK && d < VIEW && !(tac.onlyTail && i < n * 0.66)) {
+          // клетка уползает вперёд по телу, целимся туда, где она будет
+          const p = w.posAt(e, Math.max(0, e.slot[i] - eSpeed * d / mySpeed));
+          consider(biteK * Math.sqrt(tailSum + 1), p.x, p.y);
+        }
+        tailSum += c;
+      }
+    }
+
+    let desired = bestW ? Math.atan2(ty - s.y, tx - s.x) : s.want + (w.rng() - 0.5);
+    desired += (w.rng() - 0.5) * 0.25;
+    let best = -Infinity;
+    for (let k = -10; k <= 10; k++) {
+      const a = desired + k * 0.3;
+      let score = Math.cos(k * 0.3) - 0.15 * Math.abs(angleDiff(a, s.dir));
+      for (const reach of [35, 75, 125]) {
+        // первые шаги змея ещё доворачивает, поэтому близкую точку берём между курсами
+        const b = reach < 50 ? s.dir + angleDiff(a, s.dir) * 0.5 : a;
+        const x = s.x + Math.cos(b) * reach, y = s.y + Math.sin(b) * reach;
+        if (Math.hypot(x, y) > cfg.arena - 45) score -= 500 / reach;
+        for (let i = 0; i < threats.length; i += 3) {
+          if (Math.hypot(threats[i] - x, threats[i + 1] - y) < threats[i + 2]) { score -= 200 / reach; break; }
+        }
+      }
+      if (score > best) { best = score; s.want = a; }
+    }
+
+    if (s.run || s.cells.length < 2) return;
+    let max = 0, sorted = true;
+    s.cells.forEach((c, i) => {
+      if (c.v > max) max = c.v;
+      if (i && s.cells[i - 1].v < c.v) sorted = false;
+    });
+    if (s.tactic === 'sorter') {
+      if (s.cells.length > 45) w.press(s, 'drop');
+      else if (!sorted) w.press(s, 'insertion');
+    } else if (s.tactic === 'collector') {
+      if (hunted && H < max * 0.7) w.press(s, 'reload');
+      else if (!hunted && H > 45 && s.cells[s.cells.length - 1].v < 25) w.press(s, 'reverse');
+    } else if (H < max * 0.6) w.press(s, 'reload');
+  }
+
+  // ---------------------------------------------------------------- поле
+  class World {
+    constructor(cfg, seed = 1) {
+      this.cfg = Object.assign({}, DEFAULTS, cfg);
+      this.rng = makeRng(seed);
+      this.t = 0;
+      this.tick = 0;
+      this.snakes = [];
+      this.food = [];
+      this.events = [];
+      this.nextId = 1;
+    }
+
+    values(s) { return s.cells.map((c) => c.v); }
+    sum(s) { let n = 0; for (const c of s.cells) n += c.v; return n; }
+
+    // --- появление
+    addSnake(opts = {}) {
+      const s = {
+        id: this.nextId++, name: opts.name || 'змея', tactic: opts.tactic || null, player: !!opts.player,
+        alive: false, cells: [], pending: [], run: null, lastRun: null, safe: new Map(),
+        x: 0, y: 0, px0: 0, py0: 0, dir: 0, want: 0, dist: 0, moved: 0, path: [], slot: [], px: [], py: [],
+        bornAt: 0, deadAt: -99, bounceUntil: 0, bites: 0, kills: 0, best: 0,
+      };
+      this.snakes.push(s);
+      return s;
+    }
+
+    // Ставит змею прямой линией головой в точку x, y.
+    place(s, x, y, dir, values) {
+      s.cells = values.map((v) => ({ v, flash: -9 }));
+      Object.assign(s, {
+        alive: true, x, y, px0: x, py0: y, dir, want: dir, moved: 0, pending: [], run: null, lastRun: null,
+        bornAt: this.t, bounceUntil: 0, bites: 0, kills: 0, best: 0,
+      });
+      s.safe.clear();
+      let len = 0;
+      for (let i = 1; i < values.length; i++) len += gap(values[i - 1], values[i]);
+      len += 60;
+      s.dist = len;
+      s.path = [
+        { x: x - Math.cos(dir) * len, y: y - Math.sin(dir) * len, d: 0 },
+        { x, y, d: len },
+      ];
+      this.layout(s);
+      return s;
+    }
+
+    startValues() {
+      const out = [];
+      let left = Math.round(this.cfg.startSum);
+      while (left > 0) {
+        const v = Math.min(left, 3 + Math.floor(this.rng() * 38));
+        out.push(v);
+        left -= v;
+      }
+      return out;
+    }
+
+    spawn(s) {
+      let best = null, bestD = -1;
+      for (let k = 0; k < 24; k++) {
+        const a = this.rng() * TAU, r = Math.sqrt(this.rng()) * this.cfg.arena * 0.8;
+        const x = Math.cos(a) * r, y = Math.sin(a) * r;
+        let d = 1e9;
+        for (const e of this.snakes) {
+          if (!e.alive) continue;
+          for (let i = 0; i < e.px.length; i += 2) d = Math.min(d, Math.hypot(e.px[i] - x, e.py[i] - y));
+        }
+        if (d > bestD) { bestD = d; best = { x, y, dir: a + Math.PI / 2 }; }
+      }
+      return this.place(s, best.x, best.y, best.dir, this.startValues());
+    }
+
+    keepBots() {
+      const bots = this.snakes.filter((s) => s.tactic);
+      const need = Math.round(this.cfg.bots);
+      for (let i = bots.length; i < need; i++) {
+        const tactic = TACTIC_LIST[i % TACTIC_LIST.length];
+        const same = Math.floor(i / TACTIC_LIST.length) + 1;
+        this.spawn(this.addSnake({ tactic, name: TACTICS[tactic].title + ' ' + same }));
+      }
+      for (const s of bots.slice(need)) this.snakes.splice(this.snakes.indexOf(s), 1);
+      for (const s of bots.slice(0, need)) if (!s.alive && this.t - s.deadAt > 2) this.spawn(s);
+    }
+
+    keepFood() {
+      const { food, foodSkew, arena } = this.cfg;
+      if (this.food.length > food + 700) this.food.splice(0, this.food.length - food - 700);
+      this.food = this.food.filter((f) => Math.hypot(f.x, f.y) < arena);
+      while (this.food.length < food) {
+        const a = this.rng() * TAU, r = Math.sqrt(this.rng()) * arena * 0.96;
+        this.food.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, v: 1 + Math.floor(99 * Math.pow(this.rng(), foodSkew)) });
+      }
+    }
+
+    dropFood(x, y, v) {
+      const a = this.rng() * TAU, r = this.rng() * 22;
+      this.food.push({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, v });
+    }
+
+    // --- геометрия
+    posAt(s, behind) {
+      const p = s.path, d = s.dist - behind;
+      if (d <= p[0].d) return p[0];
+      let lo = 0, hi = p.length - 1;
+      if (d >= p[hi].d) return p[hi];
+      while (hi - lo > 1) {
+        const m = (lo + hi) >> 1;
+        if (p[m].d <= d) lo = m; else hi = m;
+      }
+      const k = (d - p[lo].d) / (p[hi].d - p[lo].d);
+      return { x: p[lo].x + (p[hi].x - p[lo].x) * k, y: p[lo].y + (p[hi].y - p[lo].y) * k };
+    }
+
+    layout(s) {
+      const n = s.cells.length;
+      s.slot.length = s.px.length = s.py.length = n;
+      let at = 0;
+      for (let i = 0; i < n; i++) {
+        if (i) at += gap(s.cells[i - 1].v, s.cells[i].v);
+        const p = this.posAt(s, at);
+        s.slot[i] = at;
+        s.px[i] = p.x;
+        s.py[i] = p.y;
+      }
+    }
+
+    move(s) {
+      if (this.t < s.bounceUntil) s.want = s.dir;
+      const max = this.cfg.turn * DT;
+      s.dir += Math.max(-max, Math.min(max, angleDiff(s.want, s.dir)));
+      const step = speedOf(s.cells[0].v, this.cfg) * DT;
+      s.px0 = s.x;
+      s.py0 = s.y;
+      s.x += Math.cos(s.dir) * step;
+      s.y += Math.sin(s.dir) * step;
+      s.moved = step;
+      s.dist += step;
+      s.path.push({ x: s.x, y: s.y, d: s.dist });
+      const keep = s.dist - s.slot[s.slot.length - 1] - 500;
+      if (s.path.length > 60 && s.path[40].d < keep) s.path.splice(0, 40);
+      this.layout(s);
+    }
+
+    // --- выполнение методов
+    // Та же кнопка прерывает, другая прерывает и запускает своё.
+    press(s, name, gen) {
+      if (!s.alive) return;
+      const was = s.run && s.run.name;
+      if (s.run) this.endRun(s, 'stopped');
+      if (was === name) return;
+      const copy = new Copy(this.values(s));
+      s.run = { name, copy, gen: (gen || METHODS[name].gen)(copy), op: null, budget: 0, ticks: 0 };
+      this.advance(s);
+    }
+
+    advance(s) {
+      const run = s.run, r = run.gen.next();
+      if (run.copy.dirty) {
+        run.copy.dirty = false;
+        if (run.copy.sameSet) this.takeOrder(s, run.copy.v);
+      }
+      if (r.done) return this.finishRun(s);
+      run.op = r.value;
+      for (let k = 2; k < run.op.length; k++) {
+        const c = s.cells[run.op[k]];
+        if (c) c.flash = this.t;
+      }
+    }
+
+    // Тело принимает порядок копии. Клетки остаются теми же, чтобы было видно, кто куда прыгнул.
+    takeOrder(s, order) {
+      const out = new Array(order.length), rest = new Map();
+      s.cells.forEach((c, i) => {
+        if (order[i] === c.v) out[i] = c;
+        else if (rest.has(c.v)) rest.get(c.v).push(c);
+        else rest.set(c.v, [c]);
+      });
+      for (let i = 0; i < order.length; i++) if (!out[i]) out[i] = rest.get(order[i]).shift();
+      const left = [];
+      for (const list of rest.values()) left.push(...list);
+      s.cells = out;
+      return left;
+    }
+
+    finishRun(s) {
+      const copy = s.run.copy;
+      if (!copy.sameSet && !copy.hasExtra && copy.length) {
+        const where = new Map(s.cells.map((c, i) => [c, i]));
+        for (const c of this.takeOrder(s, copy.v)) this.dropFood(s.px[where.get(c)], s.py[where.get(c)], c.v);
+        this.layout(s);
+      }
+      this.endRun(s, 'done');
+    }
+
+    endRun(s, how) {
+      const run = s.run;
+      s.run = null;
+      s.lastRun = { name: run.name, how, ticks: run.ticks, line: run.op ? run.op[1] : 0, at: this.t };
+      for (const v of s.pending) s.cells.push({ v, flash: -9 });
+      s.pending = [];
+      this.events.push({ type: 'run', how, s });
+    }
+
+    compute(s) {
+      const run = s.run;
+      run.budget += this.cfg.cpu * DT;
+      while (s.run === run && run.budget >= run.op[0]) {
+        run.budget -= run.op[0];
+        run.ticks += run.op[0];
+        this.advance(s);
+      }
+    }
+
+    // --- столкновения: сначала найти все, потом применить
+    collide() {
+      const cfg = this.cfg, dead = new Map(), cuts = new Map(), heads = new Map(), met = new Set();
+      const live = this.snakes.filter((s) => s.alive).filter((s) => {
+        if (Math.hypot(s.x, s.y) + radius(s.cells[0].v) * 0.5 < cfg.arena) return true;
+        dead.set(s, { why: 'edge' });
+        return false;
+      });
+      const safe = (a, b) => (a.safe.get(b.id) || 0) > this.t;
+      const kill = (s, info) => { if (!dead.has(s)) dead.set(s, info); };
+
+      for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+        const a = live[i], b = live[j], ha = a.cells[0].v, hb = b.cells[0].v;
+        const near = segPoint(a.px0 - b.px0, a.py0 - b.py0, a.x - b.x, a.y - b.y, 0, 0).d;
+        if (near > (radius(ha) + radius(hb)) * TOUCH) continue;
+        met.add(a.id + ':' + b.id).add(b.id + ':' + a.id);
+        const cmp = lexCompare(this.values(a), this.values(b));
+        if (cmp > 0) kill(b, { why: 'head', by: a, mine: hb, its: ha });
+        else if (cmp < 0) kill(a, { why: 'head', by: b, mine: ha, its: hb });
+        else if (!safe(a, b)) {
+          for (const [p, q] of [[a, b], [b, a]]) {
+            p.dir = Math.atan2(p.y - q.y, p.x - q.x);
+            p.safe.set(q.id, this.t + 0.8);
+            p.bounceUntil = this.t + 0.4;
+          }
+        }
+      }
+
+      const hits = [];
+      for (const a of live) {
+        const ra = radius(a.cells[0].v);
+        let hit = null;
+        for (const b of live) {
+          if (a === b || safe(a, b) || met.has(a.id + ':' + b.id)) continue;
+          for (let i = 1; i < b.cells.length; i++) {
+            const { t, d } = segPoint(a.px0, a.py0, a.x, a.y, b.px[i], b.py[i]);
+            if (d > (ra + radius(b.cells[i].v)) * TOUCH) continue;
+            if (!hit || t < hit.t || (t === hit.t && d < hit.d)) hit = { a, b, i, t, d };
+          }
+        }
+        if (hit) hits.push(hit);
+      }
+      for (const { a, b, i } of hits) {
+        const H = a.cells[0].v, c = b.cells[i].v;
+        if (H < c) { kill(a, { why: 'side', by: b, mine: H, its: c }); continue; }
+        if (!cuts.has(b)) cuts.set(b, { gone: new Set(), by: a });
+        cuts.get(b).gone.add(i);
+        heads.set(a, H === c ? 0 : Math.max(1, H - Math.round(c * cfg.spend / 100)));
+        a.safe.set(b.id, this.t + cfg.grace);
+        a.bites++;
+      }
+
+      for (const [b, cut] of cuts) {
+        const from = Math.min(...cut.gone);
+        const lost = b.cells.length - from;
+        for (let i = from; i < b.cells.length; i++) {
+          if (!cut.gone.has(i)) this.dropFood(b.px[i], b.py[i], b.cells[i].v);
+        }
+        b.cells.length = from;
+        this.events.push({ type: 'cut', s: b, by: cut.by, lost, x: b.px[from], y: b.py[from] });
+      }
+      for (const [a, now] of heads) {
+        if (now) a.cells[0].v = now; else a.cells.shift();
+        if (!a.cells.length) kill(a, { why: 'burn' });
+      }
+      for (const s of new Set([...cuts.keys(), ...heads.keys()])) {
+        if (s.run && !dead.has(s)) this.endRun(s, 'crash');
+      }
+      for (const [s, info] of dead) this.die(s, info);
+      for (const s of live) if (s.alive) this.layout(s);
+    }
+
+    die(s, info) {
+      s.cells.forEach((c, i) => this.dropFood(s.px[i], s.py[i], c.v));
+      for (const v of s.pending) this.dropFood(s.x, s.y, v);
+      s.final = { sum: this.sum(s), len: s.cells.length, life: this.t - s.bornAt };
+      s.alive = false;
+      s.run = null;
+      s.pending = [];
+      s.deadAt = this.t;
+      s.death = info;
+      if (info.by) info.by.kills++;
+      this.events.push({ type: 'dead', s, info });
+    }
+
+    eat() {
+      for (const s of this.snakes) {
+        if (!s.alive) continue;
+        const r = radius(s.cells[0].v) + 14;
+        for (let i = this.food.length - 1; i >= 0; i--) {
+          const f = this.food[i];
+          if (Math.abs(f.x - s.x) > 60 || Math.abs(f.y - s.y) > 60 || Math.hypot(f.x - s.x, f.y - s.y) > r) continue;
+          this.food[i] = this.food[this.food.length - 1];
+          this.food.pop();
+          if (s.run) s.pending.push(f.v);
+          else s.cells.push({ v: f.v, flash: this.t });
+        }
+        this.layout(s);
+        s.best = Math.max(s.best, this.sum(s));
+      }
+    }
+
+    step() {
+      this.t += DT;
+      this.tick++;
+      this.keepBots();
+      this.keepFood();
+      for (const s of this.snakes) if (s.alive && s.tactic && (this.tick + s.id) % 5 === 0) think(this, s);
+      for (const s of this.snakes) if (s.alive && s.run) this.compute(s);
+      for (const s of this.snakes) if (s.alive) this.move(s);
+      this.collide();
+      this.eat();
+    }
+
+    ranking() {
+      return this.snakes.filter((s) => s.alive).sort((a, b) => this.sum(b) - this.sum(a));
+    }
+  }
+
+  const api = { DT, DEFAULTS, METHODS, KEYS, TACTICS, TACTIC_LIST, World, Copy, radius, gap, speedOf, lexCompare, estimate, angleDiff };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Slice = api;
+})(this);
+</script>
+<script>
+// Страница прототипа: рисование, мышь, кнопки, ползунки. Правил здесь нет, они в game.js.
+(function () {
+  'use strict';
+  const G = window.Slice;
+  const $ = (id) => document.getElementById(id);
+  const canvas = $('c'), ctx = canvas.getContext('2d');
+
+  // ---------------------------------------------------------------- ползунки
+  // имя, подпись, от, до, шаг, единица
+  const SLIDERS = [
+    ['cpu', 'Скорость процессора', 50, 3000, 50, ' такт/с'],
+    ['speed', 'Скорость змей', 80, 400, 10, ''],
+    ['slow99', 'Скорость при голове 99', 20, 100, 5, '%'],
+    ['turn', 'Поворотливость', 1.5, 9, 0.5, ''],
+    ['spend', 'Сколько теряет голова за укус', 0, 100, 5, '%'],
+    ['grace', 'Защита после укуса', 0, 2, 0.1, ' с'],
+    ['bots', 'Ботов', 0, 20, 1, ''],
+    ['anger', 'Злость ботов', 0, 100, 5, '%'],
+    ['food', 'Еды на поле', 50, 1000, 10, ''],
+    ['foodSkew', 'Мелкость еды', 1, 4, 0.25, ''],
+    ['startSum', 'Стартовая сумма', 30, 600, 10, ''],
+    ['arena', 'Радиус поля', 600, 3000, 100, ''],
+  ];
+  const STORE = 'slice-proto';
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(STORE)) || {}; } catch { /* начнём с обычных чисел */ }
+  const cfg = { ...G.DEFAULTS };
+  for (const [k, , lo, hi] of SLIDERS) if (typeof saved[k] === 'number') cfg[k] = Math.min(hi, Math.max(lo, saved[k]));
+
+  const world = new G.World(cfg, (Math.random() * 1e9) | 0);
+  const refresh = [];
+  for (const [key, title, lo, hi, step, unit] of SLIDERS) {
+    const label = document.createElement('label'), head = document.createElement('span');
+    const out = document.createElement('output'), input = document.createElement('input');
+    head.append(title, out);
+    Object.assign(input, { type: 'range', min: lo, max: hi, step });
+    const show = () => { input.value = world.cfg[key]; out.textContent = world.cfg[key] + unit; };
+    input.addEventListener('input', () => {
+      world.cfg[key] = Number(input.value);
+      show();
+      try { localStorage.setItem(STORE, JSON.stringify(world.cfg)); } catch { /* не страшно */ }
+    });
+    input.addEventListener('change', () => input.blur());
+    label.append(head, input);
+    $('sliders').append(label);
+    refresh.push(show);
+    show();
+  }
+  $('reset').onclick = (e) => {
+    Object.assign(world.cfg, G.DEFAULTS);
+    try { localStorage.removeItem(STORE); } catch { /* не страшно */ }
+    refresh.forEach((f) => f());
+    e.target.blur();
+  };
+  $('copy').onclick = (e) => {
+    const text = SLIDERS.map(([k, title, , , , unit]) =>
+      `${title}: ${world.cfg[k]}${unit}${world.cfg[k] === G.DEFAULTS[k] ? '' : ` (было ${G.DEFAULTS[k]})`}`).join('\n');
+    const area = document.createElement('textarea');
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    e.target.textContent = ok ? 'Готово' : 'Не вышло';
+    setTimeout(() => { e.target.textContent = 'Скопировать'; }, 1200);
+    e.target.blur();
+  };
+
+  // ---------------------------------------------------------------- управление
+  const me = world.addSnake({ name: 'ты', player: true });
+  let mouse = { x: 1, y: 0 }, paused = true, started = false, screenAt = 0;
+
+  canvas.addEventListener('pointermove', (e) => { mouse = { x: e.clientX - innerWidth / 2, y: e.clientY - innerHeight / 2 }; });
+  canvas.addEventListener('pointerdown', (e) => { mouse = { x: e.clientX - innerWidth / 2, y: e.clientY - innerHeight / 2 }; });
+
+  const buttons = G.KEYS.map((name, i) => {
+    const b = document.createElement('button'), kbd = document.createElement('kbd'), small = document.createElement('small');
+    kbd.textContent = i + 1;
+    b.append(kbd, G.METHODS[name].title, small);
+    b.title = G.METHODS[name].hint;
+    b.onclick = () => { use(i); b.blur(); };
+    $('keys').append(b);
+    return { b, small };
+  });
+  function use(i) { if (!paused && me.alive) world.press(me, G.KEYS[i]); }
+
+  addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    const digit = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
+    if (digit) use(digit[1] - 1);
+    else if (e.code === 'Space' || e.code === 'Enter') {
+      if ($('screen').hidden) return;
+      e.preventDefault();
+      if (performance.now() - screenAt > 350) go();
+    } else if ((e.code === 'KeyP' || e.code === 'Escape') && started && me.alive) {
+      if (paused) go(); else pause();
+    }
+  });
+  addEventListener('blur', () => { if (started && me.alive && !paused) pause(); });
+
+  // ---------------------------------------------------------------- экраны
+  function screen(title, parts, button) {
+    const box = $('screen');
+    box.textContent = '';
+    const h = document.createElement('h1');
+    h.textContent = title;
+    box.append(h);
+    for (const p of parts) {
+      const el = document.createElement(Array.isArray(p) ? 'ul' : 'p');
+      if (Array.isArray(p)) for (const t of p) { const li = document.createElement('li'); li.textContent = t; el.append(li); }
+      else el.textContent = p;
+      box.append(el);
+    }
+    const b = document.createElement('button');
+    b.className = 'btn';
+    b.textContent = button + ' (пробел)';
+    b.onclick = go;
+    box.append(b);
+    box.hidden = false;
+    screenAt = performance.now();
+  }
+  function go() {
+    if (!me.alive) { world.spawn(me); floats.length = 0; }
+    started = true;
+    paused = false;
+    $('screen').hidden = true;
+  }
+  function pause() {
+    paused = true;
+    screen('Пауза', ['Числа можно крутить справа в ползунках, они действуют сразу на всех.'], 'Дальше');
+  }
+  const people = (s) => s.name;
+  function deathText({ why, by, mine, its }) {
+    if (why === 'edge') return 'Ты врезался в край поля.';
+    if (why === 'burn') return 'Ты укусил равную клетку последней своей. Сгорели обе.';
+    if (why === 'side') return `Ты укусил клетку ${its} (${people(by)}), а голова у тебя была ${mine}. Кусать можно только то, что меньше.`;
+    if (mine === its) return `Лоб в лоб с «${people(by)}». Головы равны (${mine}), но дальше тело у него сильнее.`;
+    return `Лоб в лоб с «${people(by)}»: голова ${its} против твоей ${mine}.`;
+  }
+
+  // ---------------------------------------------------------------- рисование
+  let W = 0, HH = 0, dpr = 1;
+  const SPR = 3; // запас чёткости
+  const sprites = [];
+  const HEAT = [[1, 38, 70, 140], [25, 104, 62, 160], [50, 196, 56, 92], [75, 240, 118, 46], [99, 255, 216, 74]];
+  function heat(v) {
+    let i = 1;
+    while (i < HEAT.length - 1 && v > HEAT[i][0]) i++;
+    const a = HEAT[i - 1], b = HEAT[i], k = (v - a[0]) / (b[0] - a[0]);
+    return `rgb(${[1, 2, 3].map((n) => Math.round(a[n] + (b[n] - a[n]) * k)).join(',')})`;
+  }
+  for (let v = 1; v <= 99; v++) {
+    const r = G.radius(v), s = document.createElement('canvas');
+    s.width = s.height = Math.ceil((r + 1) * 2 * SPR);
+    const g = s.getContext('2d');
+    g.scale(SPR, SPR);
+    g.translate(r + 1, r + 1);
+    g.beginPath();
+    g.arc(0, 0, r, 0, 7);
+    g.fillStyle = heat(v);
+    g.fill();
+    g.fillStyle = v > 72 ? '#1a1208' : '#fff';
+    g.font = `700 ${r * (v > 9 ? 1.02 : 1.2)}px "Segoe UI", sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(v, 0, r * 0.06);
+    sprites[v] = s;
+  }
+  function resize() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = innerWidth;
+    HH = innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = HH * dpr;
+  }
+  addEventListener('resize', resize);
+  resize();
+
+  const cam = { x: 0, y: 0, z: 1 };
+  const floats = [];
+  const say = (text, x, y, color, big) => floats.push({ text, x, y, color, big, age: 0 });
+
+  function ball(v, x, y, scale, alpha) {
+    const r = (G.radius(v) + 1) * scale;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(sprites[v], x - r, y - r, r * 2, r * 2);
+    ctx.globalAlpha = 1;
+  }
+  function ring(x, y, r, color, width) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 7);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+
+  function drawSnake(s, late, dt, seen) {
+    const H = me.alive ? me.cells[0].v : 0, hint = $('hint').checked && me.alive && s !== me;
+    const k = 1 - Math.exp(-dt * 13);
+    const spots = [];
+    for (let i = 0; i < s.cells.length; i++) {
+      const c = s.cells[i], goal = s.slot[i];
+      if (c.at === undefined) c.at = goal;
+      const off = goal - c.at;
+      c.at += off * k;
+      const far = Math.abs(off) < 1 ? 0 : Math.sign(off) * Math.min(34, Math.abs(off) * 0.5);
+      const p = world.posAt(s, c.at + late);
+      let x = p.x, y = p.y;
+      if (far) {
+        // прыгающая клетка обходит остальных сбоку: вперёд с одной стороны, назад с другой
+        const q = world.posAt(s, c.at + late + 6), a = Math.atan2(p.y - q.y, p.x - q.x) + Math.PI / 2;
+        x += Math.cos(a) * far;
+        y += Math.sin(a) * far;
+      }
+      spots.push([c, x, y]);
+    }
+    for (let i = spots.length - 1; i >= 0; i--) {
+      const [c, x, y] = spots[i], r = G.radius(c.v);
+      if (!seen(x, y, 40)) continue;
+      ball(c.v, x, y, 1, 1);
+      if (s === me) ring(x, y, r, 'rgba(255,255,255,.85)', 2);
+      else if (hint && i > 0) ring(x, y, r, c.v < H ? '#4be08a' : c.v === H ? '#ffe14b' : 'rgba(255,70,80,.95)', 2.5);
+      else ring(x, y, r, 'rgba(0,0,0,.45)', 1.5);
+      const glow = 1 - (world.t - c.flash) / 0.22;
+      if (glow > 0) ring(x, y, r + 3, `rgba(255,255,255,${Math.min(1, glow)})`, 4);
+    }
+    // глаза и имя
+    const p = world.posAt(s, late), r = G.radius(s.cells[0].v);
+    if (!seen(p.x, p.y, 90)) return;
+    for (const side of [-0.55, 0.55]) {
+      const ex = p.x + Math.cos(s.dir + side) * r, ey = p.y + Math.sin(s.dir + side) * r;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 5, 0, 7);
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(ex + Math.cos(s.dir) * 1.8, ey + Math.sin(s.dir) * 1.8, 2.6, 0, 7);
+      ctx.fillStyle = '#000';
+      ctx.fill();
+    }
+    if (s !== me) {
+      ctx.font = '600 13px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(223,229,240,.85)';
+      ctx.fillText(s.name, p.x, p.y - r - 12);
+      if (hint) {
+        const cmp = G.lexCompare(world.values(me), world.values(s));
+        ring(p.x, p.y, r + 1, cmp > 0 ? '#4be08a' : cmp ? 'rgba(255,70,80,.95)' : '#ffe14b', 3);
+      }
+    }
+  }
+
+  function draw(alpha, dt) {
+    if (me.alive) {
+      const p = world.posAt(me, (1 - alpha) * me.moved);
+      cam.x = p.x;
+      cam.y = p.y;
+    }
+    const want = Math.max(0.45, Math.min(W, HH * 1.5) / 1150) / (1 + (me.alive ? me.cells.length : 10) / 220);
+    cam.z += (want - cam.z) * Math.min(1, dt * 2);
+    const z = cam.z * dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#0c0f16';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(z, 0, 0, z, canvas.width / 2 - cam.x * z, canvas.height / 2 - cam.y * z);
+    const hw = W / 2 / cam.z, hh = HH / 2 / cam.z;
+    const seen = (x, y, m) => Math.abs(x - cam.x) < hw + m && Math.abs(y - cam.y) < hh + m;
+
+    ctx.fillStyle = '#1b2231';
+    const G0 = 80;
+    for (let x = Math.ceil((cam.x - hw) / G0) * G0; x < cam.x + hw; x += G0) {
+      for (let y = Math.ceil((cam.y - hh) / G0) * G0; y < cam.y + hh; y += G0) ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+    }
+    ring(0, 0, world.cfg.arena, '#d23c4c', 8);
+
+    for (const f of world.food) if (seen(f.x, f.y, 30)) ball(f.v, f.x, f.y, 0.72, 0.8);
+    for (const s of world.snakes) if (s.alive && s !== me) drawSnake(s, (1 - alpha) * s.moved, dt, seen);
+    if (me.alive) drawSnake(me, (1 - alpha) * me.moved, dt, seen);
+
+    ctx.textAlign = 'center';
+    for (let i = floats.length - 1; i >= 0; i--) {
+      const f = floats[i];
+      f.age += dt;
+      const life = f.big ? 1.8 : 1.1;
+      if (f.age > life) { floats.splice(i, 1); continue; }
+      ctx.globalAlpha = Math.min(1, (life - f.age) * 2);
+      ctx.font = `700 ${f.big ? 22 : 16}px Consolas, monospace`;
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x, f.y - 36 - f.age * 34);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // ---------------------------------------------------------------- подписи поверх поля
+  function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+  const rows = {};
+  (function buildMe() {
+    const b = document.createElement('b');
+    rows.sum = b;
+    $('me').append('Сумма', b);
+    for (const [k, t] of [['len', 'Длина'], ['head', 'Голова'], ['speed', 'Скорость'], ['wait', 'Ждут конца метода']]) {
+      const row = document.createElement('div'), a = document.createElement('span'), v = document.createElement('span');
+      row.className = 'row';
+      a.textContent = t;
+      row.append(a, v);
+      $('me').append(row);
+      rows[k] = v;
+    }
+    for (const el of Object.values(rows)) el.textContent = '—';
+  })();
+
+  let codeOf = null, codeLines = [], codeFoot = null;
+  function showCode(name) {
+    if (codeOf === name) return;
+    codeOf = name;
+    const box = $('code');
+    box.textContent = '';
+    codeLines = G.METHODS[name].code.map((t) => {
+      const d = document.createElement('div');
+      d.className = 'ln';
+      d.textContent = t;
+      box.append(d);
+      return d;
+    });
+    codeFoot = document.createElement('div');
+    box.append(codeFoot);
+  }
+  const secs = (ticks) => { const s = ticks / world.cfg.cpu; return (s < 10 ? s.toFixed(1) : Math.round(s)).toString().replace('.', ',') + ' с'; };
+
+  let hudAt = 0;
+  function hud(now) {
+    const run = me.alive ? me.run : null, last = me.lastRun;
+    showCode(run ? run.name : last ? last.name : 'reload');
+    const crashed = !run && last && last.how === 'crash';
+    const line = run ? run.op[1] : crashed ? last.line : -1;
+    codeLines.forEach((d, i) => { d.className = 'ln' + (i !== line ? '' : crashed ? ' bad' : ' on'); });
+    codeFoot.className = 'foot' + (crashed ? ' bad' : '');
+    setText(codeFoot, run ? `${run.ticks} тактов`
+      : !last ? 'Нажми 1, 2, 3 или 4'
+      : crashed ? 'ConcurrentModificationException'
+      : `${last.how === 'done' ? 'Готово' : 'Прервано'}: ${last.ticks} тактов, ${secs(last.ticks)}`);
+    buttons.forEach(({ b }, i) => b.classList.toggle('run', !!run && run.name === G.KEYS[i]));
+
+    if (now - hudAt < 200) return;
+    hudAt = now;
+    if (me.alive) {
+      const values = world.values(me);
+      setText(rows.sum, String(world.sum(me)));
+      setText(rows.len, String(values.length));
+      setText(rows.head, String(values[0]));
+      setText(rows.speed, Math.round(G.speedOf(values[0], world.cfg) / world.cfg.speed * 100) + '%');
+      setText(rows.wait, String(me.pending.length));
+      buttons.forEach(({ small }, i) => {
+        const ticks = G.estimate(G.KEYS[i], values);
+        setText(small, ticks / world.cfg.cpu < 0.05 ? 'мгновенно' : '≈ ' + secs(ticks));
+      });
+    }
+    const top = world.ranking(), box = $('top');
+    box.textContent = '';
+    top.forEach((s, i) => {
+      if (i > 7 && s !== me) return;
+      const d = document.createElement('div'), a = document.createElement('span'), v = document.createElement('span');
+      a.textContent = `${i + 1}. ${s.name}`;
+      v.textContent = world.sum(s);
+      if (s === me) d.className = 'my';
+      d.append(a, v);
+      box.append(d);
+    });
+  }
+
+  function takeEvents() {
+    for (const e of world.events) {
+      if (e.type === 'cut') {
+        if (e.s === me) say(`−${e.lost} клеток`, e.x, e.y, '#ff6b78', true);
+        else if (e.by === me) say(`откусил ${e.lost}`, e.x, e.y, '#4be08a', true);
+      } else if (e.type === 'run' && e.how === 'crash' && e.s === me) {
+        say('ConcurrentModificationException', me.x, me.y - 26, '#ff8d98', false);
+      } else if (e.type === 'dead') {
+        if (e.s === me) {
+          const f = me.final;
+          screen('Тебя больше нет', [
+            deathText(e.info),
+            `Сумма ${f.sum}, лучшая за жизнь ${me.best}. Прожил ${Math.round(f.life)} с, укусов: ${me.bites}, убийств: ${me.kills}.`,
+          ], 'Ещё раз');
+        } else if (e.info.by === me) say(`${e.s.name}: конец`, e.s.x, e.s.y, '#ffe14b', true);
+      }
+    }
+    world.events.length = 0;
+  }
+
+  // ---------------------------------------------------------------- цикл
+  let last = performance.now(), acc = 0;
+  function frame(now) {
+    const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+    last = now;
+    if (!paused) {
+      acc += dt;
+      while (acc >= G.DT) {
+        acc -= G.DT;
+        if (me.alive && Math.hypot(mouse.x, mouse.y) > 8) me.want = Math.atan2(mouse.y, mouse.x);
+        world.step();
+      }
+      takeEvents();
+    }
+    draw(acc / G.DT, paused ? 0 : dt);
+    hud(now);
+    requestAnimationFrame(frame);
+  }
+
+  $('panel').open = innerWidth > 1150;
+  for (let i = 0; i < 30; i++) world.step();
+  world.events.length = 0;
+  screen('Слайс, прототип', [
+    'Ты змея из чисел. Рули мышкой, собирай числа, они липнут к хвосту.',
+    [
+      'Кусай чужие змеи в бок. Можно только клетки меньше твоей головы (зелёные). Красные тебя убьют.',
+      'После укуса голова уменьшается на откушенное, а чужой хвост рассыпается едой.',
+      'Лоб в лоб побеждает большая голова.',
+      'Крупная голова сильнее, но медленнее. Край поля убивает, своё тело нет.',
+    ],
+    'Кнопки 1–4 запускают методы, они перестраивают тело прямо на ходу. 1: самую крупную в голову. 2: сортировка. 3: разворот. 4: сброс хвоста. P: пауза.',
+  ], 'Играть');
+  requestAnimationFrame(frame);
+
+  window.proto = { world, me, cam }; // для отладки из консоли
+})();
+</script>
+</body>
+</html>

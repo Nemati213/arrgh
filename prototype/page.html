@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Слайс: прототип</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0c0f16; color: #dfe5f0; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+  .box { position: fixed; background: rgba(16, 20, 30, .84); border: 1px solid #2a3244; border-radius: 8px; padding: 10px 12px; }
+  .pass { pointer-events: none; }
+  #me { left: 12px; top: 12px; min-width: 170px; }
+  #me b { font-size: 26px; line-height: 1.1; display: block; }
+  #me .row { display: flex; justify-content: space-between; gap: 16px; color: #9aa6bd; }
+  #me .row span:last-child { color: #dfe5f0; font-variant-numeric: tabular-nums; }
+  #top { left: 12px; top: 176px; min-width: 170px; }
+  #top div { display: flex; justify-content: space-between; gap: 14px; color: #9aa6bd; font-variant-numeric: tabular-nums; }
+  #top div.my { color: #fff; font-weight: 600; }
+
+  #bottom { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 10px; align-items: flex-end; pointer-events: none; }
+  #code { position: static; width: 360px; min-height: 172px; font: 13px/1.5 Consolas, monospace; white-space: pre; }
+  #code .ln { padding: 0 6px; margin: 0 -6px; border-radius: 3px; color: #8d98ad; }
+  #code .ln.on { background: #35507f; color: #fff; }
+  #code .ln.bad { background: #7a2530; color: #fff; }
+  #code .foot { margin-top: 6px; color: #9aa6bd; font-family: "Segoe UI", sans-serif; }
+  #code .foot.bad { color: #ff8d98; }
+  #keys { display: flex; gap: 8px; pointer-events: auto; }
+  #keys button { width: 118px; text-align: left; background: rgba(16, 20, 30, .9); color: #dfe5f0; border: 1px solid #2a3244; border-radius: 8px; padding: 8px 10px; font: inherit; cursor: pointer; }
+  #keys button:hover { border-color: #5a77b5; }
+  #keys button.run { border-color: #7fb0ff; background: #22365a; }
+  #keys kbd { float: right; font: 600 13px Consolas, monospace; color: #7fb0ff; }
+  #keys small { display: block; color: #9aa6bd; }
+
+  #panel { right: 12px; top: 12px; width: 268px; max-height: calc(100% - 24px); overflow: auto; }
+  #panel summary { cursor: pointer; font-weight: 600; }
+  #panel label { display: block; margin-top: 9px; }
+  #panel label span { display: flex; justify-content: space-between; gap: 8px; }
+  #panel output { color: #7fb0ff; font-variant-numeric: tabular-nums; }
+  #panel input[type=range] { width: 100%; margin: 2px 0 0; accent-color: #7fb0ff; }
+  #panel label.check { display: flex; gap: 8px; align-items: center; }
+  #panel .btns { display: flex; gap: 8px; margin-top: 12px; }
+  .btn { background: #22365a; color: #fff; border: 1px solid #3d5c96; border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  .btn:hover { background: #2c4674; }
+
+  #screen { inset: 0; margin: auto; width: min(500px, calc(100% - 32px)); height: fit-content; max-height: calc(100% - 32px); overflow: auto; padding: 22px 26px; background: rgba(16, 20, 30, .95); }
+  #screen h1 { margin: 0 0 8px; font-size: 24px; }
+  #screen p, #screen ul { margin: 8px 0; }
+  #screen ul { padding-left: 20px; }
+  #screen li { margin: 4px 0; }
+  #screen .btn { margin-top: 10px; font-size: 16px; padding: 9px 20px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 1080px) { #panel { max-height: calc(100% - 150px); } #code { width: 300px; } #keys { display: grid; grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 720px) { #code { display: none; } #top { display: none; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="me" class="box pass"></div>
+<div id="top" class="box pass"></div>
+
+<div id="bottom">
+  <div id="code" class="box"></div>
+  <div id="keys"></div>
+</div>
+
+<details id="panel" class="box">
+  <summary>Ползунки</summary>
+  <div id="sliders"></div>
+  <label class="check"><input type="checkbox" id="hint" checked> Подсвечивать, кого можно кусать</label>
+  <div class="btns">
+    <button class="btn" id="copy">Скопировать</button>
+    <button class="btn" id="reset">Сбросить</button>
+  </div>
+</details>
+
+<div id="screen" class="box"></div>
+
+<script src="game.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
