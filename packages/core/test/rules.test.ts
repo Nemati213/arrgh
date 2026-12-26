@@ -44,6 +44,14 @@ describe('тело и скорость', () => {
     expect(eaten).toEqual([2, 1]);
   });
 
+  it('о съеденном сообщает событие: кто, что и откуда', () => {
+    const w = quiet({ pull: 60, pullEnd: 21 }), s = put(w, 0, 0, 0, [5]);
+    w.putFood(0, 60, 7);
+    w.step();
+    expect(w.takeEvents()).toEqual([{ type: 'eat', snake: s, food: expect.objectContaining({ x: 0, y: 60, v: 7 }) }]);
+    expect(w.food).toEqual([]);
+  });
+
   it('тела сравниваются как списки в Python', () => {
     expect(compareBodies([5], [4, 99])).toBeGreaterThan(0);
     expect(compareBodies([5, 1], [5, 2])).toBeLessThan(0);

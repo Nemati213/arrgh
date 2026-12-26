@@ -7,11 +7,20 @@ const VIEW = 520;
 const BRINGS_MAX = new Set<MethodName>(['reload', 'insertion', 'quick']);
 /** Думает раз в столько шагов: пять раз в секунду, примерно как человек. */
 export const THINK_EVERY = 6;
+/** Через сколько секунд бот начинает новую жизнь. */
+const REBIRTH = 2;
 
 /** Методы тактики по кнопкам 1–4. */
 export function buttonsOf(t: Tactic): Method[] {
   const names = [t.hunt, t.calm, t.flee, t.maxLength < 999 || t.dropBelow ? 'drop' as const : null];
   return [...new Set(names.filter((n): n is MethodName => n !== null))].map((n) => LIBRARY[n]);
+}
+
+/** Ход бота перед шагом мира: ожить, если пора, или подумать, если его очередь. */
+export function drive(world: World, s: Snake, t: Tactic, rng: Rng): void {
+  if (!s.alive) {
+    if (world.time - s.diedAt >= REBIRTH) world.spawn(s);
+  } else if ((world.tick + s.id) % THINK_EVERY === 0) world.control(s, think(world, s, t, rng));
 }
 
 /** Решение бота: ему видно то же, что игроку на экране. */

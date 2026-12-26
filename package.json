@@ -3,11 +3,14 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "apps/*"
   ],
   "scripts": {
+    "dev": "npm run dev --workspace @slice/web -- --open",
+    "build": "npm run build --workspace @slice/web",
     "test": "vitest run && node --test prototype/game.test.js",
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && tsc --noEmit -p apps/web",
     "arena": "node packages/bots/src/arena.ts",
     "breaker": "node packages/bots/src/breaker.ts",
     "tune": "node packages/bots/src/tune.ts"

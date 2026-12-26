@@ -42,6 +42,8 @@ export type Death =
   | { why: 'head' | 'side'; by: Snake; mine: number; its: number };
 
 export type GameEvent =
+  /** Еда уже снята с поля. Крошечная голова хватает её издалека. */
+  | { type: 'eat'; snake: Snake; food: Food }
   | { type: 'bite'; by: Snake; victim: Snake; at: number; lost: number }
   | { type: 'death'; snake: Snake; death: Death; body: number[]; life: number }
   | { type: 'run'; snake: Snake; method: Method; end: RunEnd; ticks: number; line: number };
@@ -536,6 +538,7 @@ export class World {
     for (const f of this.foodNear(s.x, s.y, reach)) {
       if (Math.hypot(f.x - s.x, f.y - s.y) > reach) continue;
       this.take(f);
+      this.events.push({ type: 'eat', snake: s, food: f });
       if (s.run) s.pending.push(f.v);
       else {
         this.grow(s, f.v);

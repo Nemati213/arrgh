@@ -1,0 +1,121 @@
+import { STARTER, radius, reachOf, speedOf, turnOf, type Method } from '@slice/core';
+import { ticksOf, type Game } from './game.ts';
+import { END, TITLES, percent, seconds, ticksText } from './text.ts';
+
+const $ = (id: string): HTMLElement => document.getElementById(id)!;
+/** Числа обновляются пять раз в секунду, код каждый кадр. */
+const EVERY = 0.2;
+/** Сколько секунд гаснет строка кода, по которой прошёл метод. */
+const FADE = 0.2;
+
+// Всё пишется через textContent: имена и код когда-нибудь будут чужими.
+function el(tag: string, text = '', className = ''): HTMLElement {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  e.className = className;
+  return e;
+}
+function put(e: HTMLElement, text: string): void { if (e.textContent !== text) e.textContent = text; }
+
+const ROWS = { length: 'Длина', head: 'Голова', speed: 'Скорость', turn: 'Поворот', pull: 'Магнит', wait: 'Ждут конца метода' };
+
+export class Hud {
+  private readonly sum = el('b', '0');
+  private readonly rows = {} as Record<keyof typeof ROWS, HTMLElement>;
+  private readonly keys: { button: HTMLElement; time: HTMLElement }[] = [];
+  private readonly foot = el('div', '', 'foot');
+  private shown: string | null = null;
+  private lines: HTMLElement[] = [];
+  private wait = 0;
+
+  constructor(press: (button: number) => void) {
+    $('me').append('Сумма', this.sum);
+    for (const [key, title] of Object.entries(ROWS)) {
+      const row = el('div', '', 'row'), value = el('span', '—');
+      row.append(el('span', title), value);
+      $('me').append(row);
+      this.rows[key as keyof typeof ROWS] = value;
+    }
+    STARTER.forEach((m, i) => {
+      const button = el('button'), time = el('small'), { title, hint } = TITLES[m.name];
+      button.append(el('kbd', String(i + 1)), title, time);
+      button.title = hint;
+      button.addEventListener('click', () => {
+        press(i + 1);
+        button.blur(); // иначе пробел нажмёт её ещё раз
+      });
+      $('keys').append(button);
+      this.keys.push({ button, time });
+    });
+  }
+
+  update(game: Game, dt: number): void {
+    this.code(game);
+    this.wait -= dt;
+    if (this.wait > 0) return;
+    this.wait = EVERY;
+    this.numbers(game);
+    this.top(game);
+  }
+
+  /** Обновить числа, не дожидаясь очереди. */
+  refresh(): void { this.wait = 0; }
+
+  private code({ me, world, lines, lastRun }: Game): void {
+    const { run } = me, method: Method = run?.method ?? lastRun?.method ?? STARTER[0];
+    if (this.shown !== method.name) {
+      this.shown = method.name;
+      this.lines = method.code.split('\n').map((text) => el('div', text, 'ln'));
+      $('code').replaceChildren(...this.lines, this.foot);
+    }
+    const failed = !run && (lastRun?.end === 'crash' || lastRun?.end === 'error');
+    this.lines.forEach((line, i) => {
+      // текущая строка яркая, недавние гаснут: в цикле видно, по каким строкам он бегает
+      const heat = run ? Math.max(0, 1 - (world.time - (lines[i] ?? -1)) / FADE) : 0;
+      line.style.background = heat ? `rgba(70,112,190,${(heat * 0.3).toFixed(2)})` : '';
+      line.classList.toggle('on', run?.op[1] === i);
+      line.classList.toggle('bad', failed && lastRun!.line === i);
+    });
+    this.foot.classList.toggle('bad', failed);
+    put(this.foot, run ? ticksText(run.ticks)
+      : !lastRun ? 'Нажми 1, 2, 3 или 4'
+      : failed ? END[lastRun.end]
+      : `${END[lastRun.end]}: ${ticksText(lastRun.ticks)}, ${seconds(lastRun.ticks / world.rules.cpu)}`);
+    this.keys.forEach(({ button }, i) => button.classList.toggle('run', !!run && run.method === me.buttons[i]));
+  }
+
+  private numbers({ me, world: { rules } }: Game): void {
+    if (!me.alive) return;
+    const { rows } = this, H = me.body[0], pull = Math.round(reachOf(H, rules) - radius(H) - 14);
+    put(this.sum, String(me.sum));
+    put(rows.length, String(me.body.length));
+    put(rows.head, String(H));
+    put(rows.speed, percent(speedOf(H, rules) / rules.speed));
+    put(rows.turn, percent(turnOf(H, rules) / rules.turn));
+    put(rows.pull, pull ? `+${pull}` : 'нет');
+    put(rows.wait, String(me.pending.length));
+    this.keys.forEach(({ time }, i) => put(time, '≈ ' + seconds(ticksOf(STARTER[i], me.body) / rules.cpu)));
+  }
+
+  private top({ me, world }: Game): void {
+    $('top').replaceChildren(...world.ranking().map((s, i) => {
+      const row = el('div', '', s === me ? 'my' : '');
+      row.append(el('span', `${i + 1}. ${s.name}`), el('span', String(s.sum)));
+      return row;
+    }));
+  }
+}
+
+/** Окно поверх поля. Строка это абзац, массив это список. */
+export function showScreen(title: string, parts: (string | string[])[], button: string, go: () => void): void {
+  const ok = el('button', `${button} (пробел)`, 'btn');
+  ok.addEventListener('click', go);
+  $('screen').replaceChildren(el('h1', title), ...parts.map((p) => {
+    if (typeof p === 'string') return el('p', p);
+    const list = el('ul');
+    list.append(...p.map((text) => el('li', text)));
+    return list;
+  }), ok);
+  $('screen').hidden = false;
+}
+export function hideScreen(): void { $('screen').hidden = true; }
