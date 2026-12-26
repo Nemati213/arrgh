@@ -1,11 +1,11 @@
 import { TACTICS, TACTIC_NAMES, buttonsOf, drive, type Tactic } from '@slice/bots';
 import {
-  DT, STARTER, WorkingCopy, World, angleDiff, makeRng, speedOf, sumOf, turnOf,
+  DT, STARTER, WorkingCopy, World, angleDiff, compareBodies, makeRng, speedOf, sumOf, turnOf,
   type Death, type GameEvent, type Input, type Method, type Op, type Rng, type Rules, type RunEnd, type Snake,
 } from '@slice/core';
 
-/** Поле рассчитано на восьмерых: игрок и семь ботов. */
-const BOTS = 7;
+/** Сколько змей на поле вместе с игроком. Полный круг по такому полю занимает около минуты, на экран влезает его малая часть. */
+export const SEATS = 60;
 /** Сколько секунд светится клетка, которую тронул метод. */
 export const GLOW = 0.25;
 
@@ -31,18 +31,18 @@ export class Game {
   private op: Op | null = null;
 
   constructor(seed: number, rules: Partial<Rules> = {}) {
-    this.world = new World(rules, seed);
+    this.world = new World(rules, seed, SEATS);
     this.rng = makeRng(seed ^ 0x5bd1e995);
     this.me = this.world.add('ты', STARTER.map((m) => this.watched(m)));
 
-    // сначала каждая тактика по разу, на лишние места случайные
+    // тактик поровну, порядок случайный
     const names = [...TACTIC_NAMES], count = new Map<string, number>();
     for (let i = names.length - 1; i > 0; i--) {
       const j = Math.floor(this.rng() * (i + 1));
       [names[i], names[j]] = [names[j], names[i]];
     }
-    while (names.length < BOTS) names.push(names[Math.floor(this.rng() * TACTIC_NAMES.length)]);
-    for (const name of names.slice(0, BOTS)) {
+    for (let i = 0; i < SEATS - 1; i++) {
+      const name = names[i % names.length];
       const n = (count.get(name) ?? 0) + 1;
       count.set(name, n);
       const s = this.world.add(n > 1 ? `${name} ${n}` : name, buttonsOf(TACTICS[name]));
@@ -85,7 +85,7 @@ export class Game {
     if (e.snake === me) {
       const { best, bites, kills } = this;
       this.over = { death: e.death, sum: sumOf(e.body), best, life: e.life, bites, kills };
-    } else if (e.death.why !== 'edge' && e.death.by === me) {
+    } else if (e.death.by === me) {
       this.kills++;
       if (this.over) this.over.kills++;
     }
@@ -130,6 +130,30 @@ export class Game {
       this.glow.set(id, this.world.time);
     }
   }
+}
+
+/** Чужая голова за краем экрана. x и y считаются от головы игрока. */
+export interface Beyond {
+  snake: Snake;
+  x: number;
+  y: number;
+  far: number;
+  /** Больше нуля: игрок сильнее лоб в лоб, меньше: слабее. */
+  order: number;
+  /** Ползёт примерно на игрока. */
+  coming: boolean;
+}
+
+/** Кто рядом, но на экран не попал, ближние первыми. */
+export function beyond(world: World, me: Snake, window: { w: number; h: number }, reach: number): Beyond[] {
+  const out: Beyond[] = [];
+  for (const snake of world.snakes) {
+    if (snake === me || !snake.alive) continue;
+    const x = world.way(me.x, snake.x), y = world.way(me.y, snake.y), far = Math.hypot(x, y);
+    if (far > reach || (Math.abs(x) < window.w / 2 && Math.abs(y) < window.h / 2)) continue;
+    out.push({ snake, x, y, far, order: compareBodies(me.body, snake.body), coming: Math.abs(angleDiff(Math.atan2(-y, -x), snake.dir)) < 0.6 });
+  }
+  return out.sort((a, b) => a.far - b.far);
 }
 
 /** Сколько тактов займёт метод на таком теле, если никто не помешает. */

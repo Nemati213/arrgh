@@ -51,9 +51,35 @@ describe('случайные проверки', () => {
     }), { numRuns: 500 });
   });
 
+  it('через шов бьются так же, как посреди поля', async () => {
+    const turns = fc.integer({ min: -3, max: 3 });
+    const snake = fc.record({ x: fc.integer({ min: -70, max: 70 }), y: fc.integer({ min: -70, max: 70 }), dir: fc.double({ min: -3, max: 3, noNaN: true }), body, kx: turns, ky: turns });
+    await fc.assert(fc.property(fc.array(snake, { minLength: 2, maxLength: 5 }), (list) => {
+      const play = (far: number): unknown => {
+        const w = quiet({ space: 1024 }, 5);
+        const all = list.map((s, i) => put(w, s.x + s.kx * w.side * far, s.y + s.ky * w.side * far, s.dir, s.body, String(i)));
+        for (let k = 0; k < 20; k++) w.step();
+        return [all.map((s) => [s.alive, s.body]), w.burned];
+      };
+      expect(play(1)).toEqual(play(0));
+    }), { numRuns: 300 });
+  });
+
+  it('еда рядом находится вся и только она, где бы ни стоять', async () => {
+    const at = fc.integer({ min: -9000, max: 9000 });
+    await fc.assert(fc.property(at, at, fc.integer({ min: 1, max: 2500 }), (x, y, reach) => {
+      const w = quiet({}, 3);
+      for (let i = 0; i < 300; i++) w.putFood(w.rng() * 5000 - 2500, w.rng() * 5000 - 2500, 1);
+      const near = w.food.filter((f) => Math.abs(w.way(x, f.x)) <= reach && Math.abs(w.way(y, f.y)) <= reach);
+      const found = w.foodNear(x, y, reach);
+      expect(found.length).toBe(near.length);
+      expect(new Set(found)).toEqual(new Set(near));
+    }), { numRuns: 200 });
+  });
+
   it('сумма на поле сходится с тем, что пришло и сгорело', async () => {
     await fc.assert(fc.property(fc.integer(), (seed) => {
-      const w = new World({ food: 150, arena: 500, merge: seed % 2 === 0 }, seed);
+      const w = new World({ food: 19, space: 310, merge: seed % 2 === 0 }, seed);
       const all = Array.from({ length: 8 }, (_, i) => w.add(String(i)));
       for (let t = 0; t < 400; t++) {
         for (const s of all) {

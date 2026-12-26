@@ -13,6 +13,7 @@
     "check": "tsc --noEmit && tsc --noEmit -p apps/web",
     "arena": "node packages/bots/src/arena.ts",
     "breaker": "node packages/bots/src/breaker.ts",
+    "methods": "node packages/bots/src/compare.ts",
     "tune": "node packages/bots/src/tune.ts"
   },
   "engines": {

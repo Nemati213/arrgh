@@ -35,7 +35,6 @@ export interface Run {
 }
 
 export type Death =
-  | { why: 'edge' }
   /** Сгорел последней клеткой о равную. */
   | { why: 'burn'; by: Snake }
   /** head: лоб в лоб, side: укусил клетку крупнее головы. */
@@ -95,8 +94,16 @@ export class Snake {
   get sum(): number { return sumOf(this.body); }
 }
 
+/**
+ * Поле без края: оно замкнуто, и кто уполз за правую сторону, появляется слева. Змеи этого не замечают,
+ * их координаты растут без конца, а расстояние между двумя точками всегда берётся кратчайшее, через way.
+ */
 export class World {
   readonly rules: Rules;
+  /** На сколько змей рассчитано поле. */
+  readonly seats: number;
+  /** Через столько точек поле повторяется по каждой оси. */
+  readonly side: number;
   readonly rng: Rng;
   snakes: Snake[] = [];
   food: Food[] = [];
@@ -111,14 +118,22 @@ export class World {
   private nextSnake = 1;
   private nextCell = 1;
 
-  constructor(rules: Partial<Rules> = {}, seed = 1) {
+  constructor(rules: Partial<Rules> = {}, seed = 1, seats = 8) {
     this.rules = { ...RULES, ...rules };
+    this.seats = seats;
+    this.side = this.rules.space * Math.sqrt(seats);
     this.rng = makeRng(seed);
-    this.square = (this.rules.arena * 2) / SIDE;
+    this.square = this.side / SIDE;
     for (let i = 0; i < SIDE * SIDE; i++) this.grid.push([]);
   }
 
   get time(): number { return this.tick * DT; }
+
+  /** Кратчайший путь от одной точки до другой по одной оси, со знаком. */
+  way(from: number, to: number): number {
+    const d = to - from;
+    return d - this.side * Math.round(d / this.side);
+  }
 
   takeEvents(): GameEvent[] {
     const out = this.events;
@@ -172,14 +187,13 @@ export class World {
   spawn(s: Snake): void {
     let bestX = 0, bestY = 0, bestDir = 0, bestD = -1;
     for (let k = 0; k < 24; k++) {
-      const a = this.rng() * TAU, r = Math.sqrt(this.rng()) * this.rules.arena * 0.8;
-      const x = Math.cos(a) * r, y = Math.sin(a) * r;
+      const x = this.rng() * this.side, y = this.rng() * this.side;
       let d = Infinity;
       for (const e of this.snakes) {
         if (!e.alive) continue;
-        for (let i = 0; i < e.px.length; i += 2) d = Math.min(d, Math.hypot(e.px[i] - x, e.py[i] - y));
+        for (let i = 0; i < e.px.length; i += 2) d = Math.min(d, Math.hypot(this.way(x, e.px[i]), this.way(y, e.py[i])));
       }
-      if (d > bestD) [bestX, bestY, bestDir, bestD] = [x, y, a + Math.PI / 2, d];
+      if (d > bestD) [bestX, bestY, bestDir, bestD] = [x, y, this.rng() * TAU, d];
     }
     this.place(s, bestX, bestY, bestDir, this.startBody());
   }
@@ -190,13 +204,14 @@ export class World {
   }
 
   private line(x: number): number {
-    return Math.max(0, Math.min(SIDE - 1, Math.floor((x + this.rules.arena) / this.square)));
+    return Math.min(SIDE - 1, Math.floor(x / this.square));
   }
 
+  /** Еда всегда лежит в пределах от 0 до side. */
   private lay(x: number, y: number, v: number): void {
-    const f: Food = { x, y, v, at: this.food.length };
+    const { side } = this, f: Food = { x: ((x % side) + side) % side, y: ((y % side) + side) % side, v, at: this.food.length };
     this.food.push(f);
-    this.grid[this.line(y) * SIDE + this.line(x)].push(f);
+    this.grid[this.line(f.y) * SIDE + this.line(f.x)].push(f);
   }
 
   private take(f: Food): void {
@@ -212,39 +227,37 @@ export class World {
 
   /** Вся еда в квадрате вокруг точки. */
   foodNear(x: number, y: number, reach: number): Food[] {
-    const out: Food[] = [], x1 = this.line(x + reach), y1 = this.line(y + reach);
-    for (let gy = this.line(y - reach); gy <= y1; gy++) for (let gx = this.line(x - reach); gx <= x1; gx++) {
-      for (const f of this.grid[gy * SIDE + gx]) if (Math.abs(f.x - x) <= reach && Math.abs(f.y - y) <= reach) out.push(f);
+    const out: Food[] = [], { square } = this;
+    const x0 = Math.floor((x - reach) / square), nx = Math.min(SIDE, Math.floor((x + reach) / square) - x0 + 1);
+    const y0 = Math.floor((y - reach) / square), ny = Math.min(SIDE, Math.floor((y + reach) / square) - y0 + 1);
+    const loop = (k: number): number => ((k % SIDE) + SIDE) % SIDE;
+    for (let gy = 0; gy < ny; gy++) for (let gx = 0; gx < nx; gx++) {
+      for (const f of this.grid[loop(y0 + gy) * SIDE + loop(x0 + gx)]) {
+        if (Math.abs(this.way(x, f.x)) <= reach && Math.abs(this.way(y, f.y)) <= reach) out.push(f);
+      }
     }
     return out;
   }
 
   private refillFood(): void {
-    const { food: need, foodLife, arena } = this.rules;
+    const { foodLife } = this.rules, need = this.rules.food * this.seats;
     // целая часть пропадает всегда, дробная с такой вероятностью
     const stale = Math.floor((this.food.length * DT) / foodLife + this.rng());
-    const limit = Math.min(need + EXTRA_FOOD, this.food.length - stale);
+    const limit = Math.min(need + EXTRA_FOOD * this.seats, this.food.length - stale);
     while (this.food.length > limit) {
       const f = this.food[Math.floor(this.rng() * this.food.length)];
       this.burned += f.v;
       this.take(f);
     }
     while (this.food.length < need) {
-      const a = this.rng() * TAU, r = Math.sqrt(this.rng()) * arena * 0.96;
-      this.putFood(Math.cos(a) * r, Math.sin(a) * r, foodValue(this.rng(), this.rules));
+      this.putFood(this.rng() * this.side, this.rng() * this.side, foodValue(this.rng(), this.rules));
     }
   }
 
-  /** Клетка тела упала на поле. Упавшее за край возвращается внутрь. */
+  /** Клетка тела упала на поле. */
   private shed(x: number, y: number, v: number): void {
     const a = this.rng() * TAU, r = this.rng() * 22;
-    let fx = x + Math.cos(a) * r, fy = y + Math.sin(a) * r;
-    const d = Math.hypot(fx, fy), max = this.rules.arena * 0.96;
-    if (d > max) {
-      fx *= max / d;
-      fy *= max / d;
-    }
-    this.lay(fx, fy, v);
+    this.lay(x + Math.cos(a) * r, y + Math.sin(a) * r, v);
   }
 
   // ------------------------------------------------------------ методы
@@ -434,18 +447,14 @@ export class World {
     const kill = (s: Snake, death: Death): void => { if (!dead.has(s)) dead.set(s, death); };
     const safe = (a: Snake, b: Snake): boolean => (a.safeFrom.get(b.id) ?? 0) > time;
 
-    const live: Snake[] = [];
-    for (const s of this.snakes) {
-      if (!s.alive) continue;
-      if (Math.hypot(s.x, s.y) + radius(s.body[0]) * 0.5 < rules.arena) live.push(s);
-      else kill(s, { why: 'edge' });
-    }
+    const live = this.snakes.filter((s) => s.alive);
 
     const met = new Set<number>();
     const pair = (a: Snake, b: Snake): number => a.id * 100000 + b.id;
     for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
       const a = live[i], b = live[j], ha = a.body[0], hb = b.body[0], reach = (radius(ha) + radius(hb)) * TOUCH;
-      const x0 = a.x0 - b.x0, y0 = a.y0 - b.y0, x1 = a.x - b.x, y1 = a.y - b.y;
+      const x0 = this.way(b.x0, a.x0), x1 = x0 + (a.x - a.x0) - (b.x - b.x0);
+      const y0 = this.way(b.y0, a.y0), y1 = y0 + (a.y - a.y0) - (b.y - b.y0);
       const t = nearestOnPath(x0, y0, x1, y1, 0, 0);
       if (Math.hypot(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t) > reach) continue;
       met.add(pair(a, b)).add(pair(b, a));
@@ -453,9 +462,9 @@ export class World {
       if (order > 0) kill(b, { why: 'head', by: a, mine: hb, its: ha });
       else if (order < 0) kill(a, { why: 'head', by: b, mine: ha, its: hb });
       else if (!safe(a, b)) for (const [p, q] of [[a, b], [b, a]]) {
-        p.dir = Math.atan2(p.y - q.y, p.x - q.x);
-        p.safeFrom.set(q.id, time + 0.8);
-        p.bounceUntil = time + 0.4;
+        p.dir = Math.atan2(this.way(q.y, p.y), this.way(q.x, p.x));
+        p.safeFrom.set(q.id, time + 1.6);
+        p.bounceUntil = time + 0.8;
       }
     }
 
@@ -463,18 +472,19 @@ export class World {
     const heads = new Map<Snake, { value: number; victim: Snake }>();
     for (const a of live) {
       const H = a.body[0], ra = radius(H), far = ra + radius(MAX_CELL);
-      const minX = Math.min(a.x0, a.x) - far, maxX = Math.max(a.x0, a.x) + far;
-      const minY = Math.min(a.y0, a.y) - far, maxY = Math.max(a.y0, a.y) + far;
+      // дальше этого от головы ни одна клетка её пути не касается
+      const farX = far + Math.abs(a.x - a.x0), farY = far + Math.abs(a.y - a.y0);
       let victim: Snake | null = null, at = 0, bestT = Infinity, bestD = Infinity;
       for (const b of live) {
-        if (a === b || b.minX > maxX || b.maxX < minX || b.minY > maxY || b.maxY < minY) continue;
+        if (a === b || Math.abs(this.way(a.x0, (b.minX + b.maxX) / 2)) > (b.maxX - b.minX) / 2 + farX) continue;
+        if (Math.abs(this.way(a.y0, (b.minY + b.maxY) / 2)) > (b.maxY - b.minY) / 2 + farY) continue;
         if (met.has(pair(a, b)) || safe(a, b)) continue;
         const { px, py, body } = b;
         for (let i = 1; i < px.length; i++) {
-          const x = px[i], y = py[i];
-          if (x < minX || x > maxX || y < minY || y > maxY) continue;
-          const t = nearestOnPath(a.x0, a.y0, a.x, a.y, x, y);
-          const d = Math.hypot(a.x0 + (a.x - a.x0) * t - x, a.y0 + (a.y - a.y0) * t - y);
+          const x = this.way(a.x0, px[i]), y = this.way(a.y0, py[i]);
+          if (x > farX || x < -farX || y > farY || y < -farY) continue;
+          const t = nearestOnPath(0, 0, a.x - a.x0, a.y - a.y0, x, y);
+          const d = Math.hypot((a.x - a.x0) * t - x, (a.y - a.y0) * t - y);
           if (d > (ra + radius(body[i])) * TOUCH) continue;
           if (t < bestT || (t === bestT && d < bestD)) [victim, at, bestT, bestD] = [b, i, t, d];
         }
@@ -536,7 +546,7 @@ export class World {
     const reach = reachOf(s.body[0], this.rules);
     let grew = false;
     for (const f of this.foodNear(s.x, s.y, reach)) {
-      if (Math.hypot(f.x - s.x, f.y - s.y) > reach) continue;
+      if (Math.hypot(this.way(s.x, f.x), this.way(s.y, f.y)) > reach) continue;
       this.take(f);
       this.events.push({ type: 'eat', snake: s, food: f });
       if (s.run) s.pending.push(f.v);

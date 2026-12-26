@@ -27,7 +27,6 @@ export const percent = (x: number): string => Math.round(x * 100) + '%';
 export const END: Record<RunEnd, string> = { done: 'Готово', stopped: 'Прервано', crash: 'ConcurrentModificationException', error: 'Ошибка в методе' };
 
 export function deathText(d: Death): string {
-  if (d.why === 'edge') return 'Ты врезался в край поля.';
   if (d.why === 'burn') return `Ты укусил равную клетку (${d.by.name}) последней своей. Сгорели обе.`;
   if (d.why === 'side') return `Ты укусил клетку ${d.its} (${d.by.name}), а голова у тебя была ${d.mine}. Кусать можно только то, что меньше головы.`;
   if (d.mine === d.its) return `Лоб в лоб (${d.by.name}). Головы равны, обе ${d.mine}, но дальше его тело сильнее.`;

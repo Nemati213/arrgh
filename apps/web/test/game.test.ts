@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DT, RULES, STARTER, sumOf, type Input } from '@slice/core';
 import { TACTIC_NAMES } from '@slice/bots';
-import { Game, pathAhead, ticksOf } from '../src/game.ts';
+import { Game, SEATS, beyond, pathAhead, ticksOf } from '../src/game.ts';
 import { cells, deathText, seconds } from '../src/text.ts';
 
 const still: Input = { dir: 0, button: 0 };
 
-/** Игрок один на пустом поле, голова в середине, ползёт вправо. */
+/** Игрок один на пустом поле, ползёт вправо. */
 function alone(body: number[], rules = {}): Game {
   const g = new Game(1, { food: 0, foodLife: Infinity, ...rules });
   for (const s of g.world.snakes) {
@@ -18,13 +18,13 @@ function alone(body: number[], rules = {}): Game {
 }
 
 describe('бой', () => {
-  it('на поле игрок и семь ботов, есть каждая тактика, имена разные', () => {
+  it('на поле игрок и 59 ботов, есть каждая тактика, имена разные', () => {
     for (let seed = 1; seed < 20; seed++) {
       const { world, me } = new Game(seed), names = world.snakes.map((s) => s.name);
-      expect(names.length).toBe(8);
-      expect(new Set(names).size).toBe(8);
+      expect(names.length).toBe(SEATS);
+      expect(new Set(names).size).toBe(SEATS);
       expect(names).toEqual(expect.arrayContaining(TACTIC_NAMES));
-      expect(world.snakes.filter((s) => s.alive).length).toBe(7);
+      expect(world.snakes.filter((s) => s.alive).length).toBe(SEATS - 1);
       expect(me.alive).toBe(false);
     }
   });
@@ -39,7 +39,7 @@ describe('бой', () => {
     const play = (): number[][] => {
       const g = new Game(7);
       g.join();
-      for (let k = 0; k < 900; k++) g.step({ dir: k / 40, button: k % 200 === 0 ? 2 : 0 });
+      for (let k = 0; k < 300; k++) g.step({ dir: k / 40, button: k % 90 === 0 ? 2 : 0 });
       return g.world.snakes.map((s) => [s.x, s.y, ...s.body]);
     };
     expect(play()).toEqual(play());
@@ -47,9 +47,10 @@ describe('бой', () => {
 
   it('после смерти виден итог, а новая жизнь начинается с нуля на том же поле', () => {
     const g = alone([20, 5, 5]);
+    g.world.place(g.world.add('чужак'), 300, -150, -Math.PI / 2, Array(12).fill(90));
     for (let k = 0; k < 300 && !g.over; k++) g.step(still);
-    expect(g.over).toMatchObject({ death: { why: 'edge' }, sum: 30, best: 30, bites: 0, kills: 0 });
-    expect(g.over!.life).toBeGreaterThan(3);
+    expect(g.over).toMatchObject({ death: { why: 'side', mine: 20, its: 90 }, sum: 30, best: 30, bites: 0, kills: 0 });
+    expect(g.over!.life).toBeGreaterThan(2);
     const { tick } = g.world;
     g.join();
     expect(g.me.alive).toBe(true);
@@ -119,6 +120,36 @@ describe('методы на кнопках', () => {
   });
 });
 
+describe('стрелки', () => {
+  const window = { w: 1400, h: 800 };
+  const look = (x: number, y: number, dir: number, body: number[]): ReturnType<typeof beyond> => {
+    const g = alone([50, 5]);
+    g.world.place(g.world.add('чужак'), x, y, dir, body);
+    return beyond(g.world, g.me, window, 1500);
+  };
+
+  it('показывают тех, кто за экраном, и молчат о тех, кто на нём или совсем далеко', () => {
+    expect(look(300, 100, 0, [9])).toEqual([]);
+    expect(look(900, 0, 0, [9])).toMatchObject([{ x: 900, y: 0, far: 900 }]);
+    expect(look(0, 500, 0, [9]).length).toBe(1);
+    expect(look(1200, 1200, 0, [9])).toEqual([]);
+  });
+
+  it('видят через шов и знают, кто сильнее и кто ползёт на тебя', () => {
+    const { side } = alone([5]).world;
+    expect(look(side - 900, 0, 0, [70, 1])[0]).toMatchObject({ order: -20, coming: true });
+    expect(look(side - 900, 0, 0, [70, 1])[0].x).toBeCloseTo(-900);
+    expect(look(-900, 0, Math.PI, [20, 1])[0]).toMatchObject({ order: 30, coming: false });
+  });
+
+  it('ближние идут первыми, мёртвых нет', () => {
+    const g = alone([50, 5]);
+    for (const x of [1300, 800, 1000]) g.world.place(g.world.add(String(x)), x, 0, 0, [9]);
+    g.world.snakes.at(-1)!.alive = false;
+    expect(beyond(g.world, g.me, window, 1500).map((b) => b.snake.name)).toEqual(['800', '1300']);
+  });
+});
+
 describe('дуга поворота', () => {
   it('совпадает с тем, как змея поползёт на самом деле', () => {
     for (const head of [3, 60, 99]) {
@@ -144,7 +175,7 @@ describe('надписи', () => {
     const by = alone([40, 2]).me;
     expect(deathText({ why: 'side', by, mine: 11, its: 12 })).toContain('клетку 12 (ты), а голова у тебя была 11');
     expect(deathText({ why: 'head', by, mine: 40, its: 40 })).toContain('Головы равны');
-    expect(deathText({ why: 'edge' })).toContain('край');
+    expect(deathText({ why: 'burn', by })).toContain('Сгорели обе');
     expect(sumOf(by.body)).toBe(42);
   });
 });

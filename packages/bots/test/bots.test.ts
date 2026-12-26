@@ -56,32 +56,22 @@ describe('тактики', () => {
     expect(Object.keys(CHARACTER)).toEqual(TACTIC_NAMES);
   });
 
-  it('бот сворачивает от края', () => {
-    const w = new World({ food: 0, arena: 800 }, 1), s = w.add('бот', buttonsOf(TACTICS.сборщик));
-    w.place(s, 600, 0, 0, [20, 5, 5]);
-    for (let k = 0; k < 300; k++) {
-      if (k % 6 === 0) w.control(s, think(w, s, TACTICS.сборщик, w.rng));
-      w.step();
-    }
-    expect(s.alive).toBe(true);
+  it('бот видит еду и опасность через шов', () => {
+    const w = new World({ food: 0, foodLife: Infinity }, 1), s = w.add('бот', buttonsOf(TACTICS.сборщик));
+    w.place(s, 10, 10, Math.PI, [20, 5, 5]);
+    w.putFood(-200, 10, 90);
+    expect(Math.cos(think(w, s, TACTICS.сборщик, w.rng).dir)).toBeLessThan(-0.9);
+    const enemy = w.add('враг');
+    w.place(enemy, w.side - 150, 10, 0, [99, 99, 99]);
+    expect(Math.cos(think(w, s, TACTICS.сборщик, w.rng).dir)).toBeGreaterThan(0);
   });
 });
 
 describe('мозг бота под новые правила', () => {
-  it('у самого края с тяжёлой головой успевает повернуть внутрь', () => {
-    const w = new World({ food: 0, arena: 800 }, 1), s = w.add('бот', buttonsOf(TACTICS.сборщик));
-    w.place(s, 770, 0, Math.PI / 2, [90, 5, 5]);
-    for (let k = 0; k < 200; k++) {
-      if (k % 6 === 0) w.control(s, think(w, s, TACTICS.сборщик, w.rng));
-      w.step();
-    }
-    expect(s.alive).toBe(true);
-  });
-
   it('с мелкой головой видит добычу, которую возьмёт после reload, и жмёт reload', () => {
     const t = { ...TACTICS.охотник, hunt: 'reload', calm: 'light', flee: 'light' } as const;
     const press = (body: number[]): string | undefined => {
-      const w = new World({ food: 0, arena: 5000 }, 1), s = w.add('бот', buttonsOf(t)), prey = w.add('добыча');
+      const w = new World({ food: 0 }, 1), s = w.add('бот', buttonsOf(t)), prey = w.add('добыча');
       w.place(prey, 100, 200, 0, [60, 30, 30, 30, 30, 30, 30, 30]);
       w.place(s, -200, 0, 0, body);
       return s.buttons[think(w, s, t, w.rng).button - 1]?.name;
@@ -116,8 +106,8 @@ describe('бои', () => {
   });
 
   it('командная строка понимает правила и ругается на опечатки', () => {
-    expect(parseArgs(['--matches', '5', '--set', 'arena=900,merge=true'], { matches: 1 })).toEqual({ options: { matches: 5 }, rules: { arena: 900, merge: true } });
-    expect(() => parseArgs(['--set', 'arina=900'], {})).toThrow('нет такого правила');
+    expect(parseArgs(['--matches', '5', '--set', 'space=900,merge=true'], { matches: 1 })).toEqual({ options: { matches: 5 }, rules: { space: 900, merge: true } });
+    expect(() => parseArgs(['--set', 'spase=900'], {})).toThrow('нет такого правила');
     expect(() => parseArgs(['--matchs', '5'], { matches: 1 })).toThrow('не знаю');
   });
 });

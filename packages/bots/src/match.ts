@@ -40,7 +40,7 @@ export interface MatchResult {
 export const GROWTH_AT = [10, 30, 60, 120, 180, 240, 300];
 
 export function runMatch({ rules, seed, seconds, seats }: MatchSetup): MatchResult {
-  const world = new World(rules, seed);
+  const world = new World(rules, seed, seats.length);
   const rng = makeRng(seed ^ 0x5bd1e995);
   const seatOf = new Map<Snake, number>();
   const led = new Float64Array(seats.length), headSum = new Float64Array(seats.length), headCount = new Float64Array(seats.length);

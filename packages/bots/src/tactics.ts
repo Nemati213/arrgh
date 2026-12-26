@@ -35,12 +35,12 @@ export interface Tactic {
 
 /** Настроены через npm run tune под нынешние правила. Меняются правила, тактики надо настроить заново. */
 export const TACTICS = {
-  охотник: { food: 1, taste: 1.42, minFood: 30, bite: 2.5, from: 0.3, thrift: 0.92, duel: 1, fear: 248.9, care: 1.49, maxLength: 999, dropBelow: 14.06, hunt: 'insertion', calm: 'light', flee: 'quick' },
-  сборщик: { food: 2, taste: 1.5, minFood: 7.66, bite: 0.3, from: 0.3, thrift: 0.06, duel: 0, fear: 325.97, care: 0.09, maxLength: 999, dropBelow: 25.1, hunt: 'light', calm: 'quick', flee: 'reload' },
-  черепаха: { food: 2, taste: 1.42, minFood: 30, bite: 1, from: 0.78, thrift: 0.92, duel: 0, fear: 248.9, care: 1.49, maxLength: 999, dropBelow: 14.06, hunt: 'insertion', calm: 'light', flee: 'quick' },
-  сортировщик: { food: 3.1, taste: 1.15, minFood: 12.25, bite: 0.3, from: 0.3, thrift: 0.06, duel: 0, fear: 400, care: 3.6, maxLength: 97.56, dropBelow: 3.87, hunt: 'insertion', calm: 'insertion', flee: 'insertion' },
-  хвостоед: { food: 1, taste: 1.5, minFood: 12.25, bite: 2.5, from: 0.66, thrift: 0.06, duel: 1, fear: 400, care: 3.6, maxLength: 999, dropBelow: 33.26, hunt: null, calm: 'quick', flee: 'reload' },
-  шустрый: { food: 2, taste: 1.5, minFood: 7.66, bite: 0.3, from: 0.3, thrift: 0.06, duel: 0, fear: 325.97, care: 0.09, maxLength: 999, dropBelow: 25.1, hunt: 'light', calm: 'light', flee: 'light' },
+  охотник: { food: 1, taste: 1.5, minFood: 2.45, bite: 2.5, from: 0.3, thrift: 0.06, duel: 1, fear: 269.4, care: 8.21, maxLength: 999, dropBelow: 25.1, hunt: 'reverse', calm: 'light', flee: 'reload' },
+  сборщик: { food: 2, taste: 1.5, minFood: 2.45, bite: 0.23, from: 0.39, thrift: 0.06, duel: 0, fear: 269.4, care: 8.21, maxLength: 999, dropBelow: 25.1, hunt: 'reverse', calm: 'light', flee: 'reload' },
+  черепаха: { food: 2, taste: 1.42, minFood: 30, bite: 1, from: 0.78, thrift: 0.92, duel: 0, fear: 248.9, care: 2.62, maxLength: 999, dropBelow: 14.06, hunt: 'insertion', calm: 'light', flee: 'quick' },
+  сортировщик: { food: 2.54, taste: 1.06, minFood: 30, bite: 1.32, from: 0.78, thrift: 0.18, duel: 0, fear: 248.9, care: 1.49, maxLength: 999, dropBelow: 14.06, hunt: 'insertion', calm: 'insertion', flee: 'quick' },
+  хвостоед: { food: 2, taste: 1.42, minFood: 30, bite: 2, from: 0.78, thrift: 0.92, duel: 0, fear: 248.9, care: 2.62, maxLength: 999, dropBelow: 14.06, hunt: 'insertion', calm: 'light', flee: 'quick' },
+  шустрый: { food: 1.31, taste: 1.5, minFood: 2.05, bite: 0.23, from: 0.1, thrift: 0.06, duel: 0, fear: 325.97, care: 8.87, maxLength: 999, dropBelow: 25.1, hunt: 'reverse', calm: 'light', flee: null },
 } satisfies Record<string, Tactic>;
 export type TacticName = keyof typeof TACTICS;
 

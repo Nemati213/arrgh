@@ -141,13 +141,21 @@ describe('в бок', () => {
 });
 
 describe('движение', () => {
-  it('край поля убивает', () => {
-    const w = quiet({ arena: 400 });
-    const s = put(w, 300, 0, 0, [20, 5, 5]);
-    until(w, () => !s.alive);
-    expect(w.takeEvents()).toContainEqual(expect.objectContaining({ type: 'death', death: { why: 'edge' } }));
-    expect(present(w)).toBe(30);
-    for (const f of w.food) expect(Math.hypot(f.x, f.y)).toBeLessThan(400);
+  it('края нет: ползёшь прямо и возвращаешься туда же, живой', () => {
+    const w = quiet({ space: 100 }), s = put(w, 10, 20, 0.3, [5, 5, 5]);
+    const lap = 40 * w.side;
+    while (s.x - 10 < lap) w.step();
+    expect(s.alive).toBe(true);
+    expect(s.body).toEqual([5, 5, 5]);
+    expect(Math.abs(w.way(10, s.x))).toBeLessThan(5);
+  });
+
+  it('расстояние всегда кратчайшее, в том числе через шов', () => {
+    const w = quiet({ space: 500 }, 5), { side } = w;
+    expect(side).toBeCloseTo(500 * Math.sqrt(8));
+    expect(w.way(10, 30)).toBeCloseTo(20);
+    expect(w.way(10, side - 10)).toBeCloseTo(-20);
+    expect(w.way(side * 7 + 5, -5)).toBeCloseTo(-10);
   });
 
   it('своё тело безопасно', () => {
@@ -162,7 +170,7 @@ describe('движение', () => {
   });
 
   it('быстрая голова не проскакивает сквозь тело между шагами', () => {
-    const w = quiet({ speed: 6000, arena: 100000 });
+    const w = quiet({ speed: 6000 });
     put(w, 0, 0, 0, Array(11).fill(99));
     const a = put(w, -80, 100, -Math.PI / 2, [5]);
     w.step();
@@ -186,6 +194,27 @@ describe('движение', () => {
 });
 
 describe('еда', () => {
+  it('через шов подбирается так же, а лежит всегда в пределах поля', () => {
+    const w = quiet({ pull: 60, pullEnd: 21 }), s = put(w, 5, 5, 0, [5]);
+    w.putFood(-40, -20, 7);
+    expect(w.food[0].x).toBeCloseTo(w.side - 40);
+    expect(w.food[0].y).toBeCloseTo(w.side - 20);
+    w.step();
+    expect(s.body).toEqual([5, 7]);
+  });
+
+  it('чем больше змей, тем больше поле и еды, а теснота та же', () => {
+    const at = [2, 8, 30].map((seats) => {
+      const w = new World({}, 1, seats);
+      w.step();
+      return [w.side ** 2 / seats, w.food.length / seats];
+    });
+    for (const [space, food] of at) {
+      expect(space).toBeCloseTo(RULES.space ** 2);
+      expect(food).toBe(RULES.food);
+    }
+  });
+
   it('подобранное липнет к хвосту', () => {
     const w = quiet();
     const s = put(w, 0, 0, 0, [20, 5]);
@@ -208,7 +237,7 @@ describe('еда', () => {
   });
 
   it('залежавшаяся мелочь сменяется новой едой', () => {
-    const w = new World({ food: 200, foodLife: 60 }, 1);
+    const w = new World({ food: 25, foodLife: 60 }, 1);
     for (let i = 0; i < 200; i++) w.putFood((i % 20) * 30 - 300, Math.floor(i / 20) * 30 - 150, 1);
     steps(w, 30 * 60);
     const left = w.food.filter((f) => f.v === 1).length;
@@ -236,9 +265,9 @@ describe('еда', () => {
   });
 
   it('поле держит заданное количество еды', () => {
-    const w = new World({ food: 50 }, 1);
+    const w = new World({ food: 5 }, 1);
     w.step();
-    expect(w.food.length).toBe(50);
+    expect(w.food.length).toBe(40);
     for (const f of w.food) expect(f.v >= 1 && f.v <= 99).toBe(true);
   });
 });

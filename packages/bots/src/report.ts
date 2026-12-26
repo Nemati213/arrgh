@@ -2,11 +2,11 @@ import { GROWTH_AT, type MatchResult, type MatchSetup } from './match.ts';
 import { TACTICS, TACTIC_NAMES, type TacticName } from './tactics.ts';
 import type { Rules } from '@slice/core';
 
-/** Бои на восьмерых: каждая тактика хотя бы одна, трое лишних меняются по кругу, так что мест у всех поровну. */
-export function mixedMatches(matches: number, seed: number, seconds: number, rules: Partial<Rules>): { setups: MatchSetup[]; names: TacticName[][] } {
+/** Бои, обычно на восьмерых: каждая тактика хотя бы одна, лишние меняются по кругу, так что мест у всех поровну. */
+export function mixedMatches(matches: number, seed: number, seconds: number, rules: Partial<Rules>, size = 8): { setups: MatchSetup[]; names: TacticName[][] } {
   const setups: MatchSetup[] = [], names: TacticName[][] = [], n = TACTIC_NAMES.length;
   for (let m = 0; m < matches; m++) {
-    const seats = Array.from({ length: 8 }, (_, i) => TACTIC_NAMES[(i < n ? i + m : i - n + m * (8 - n)) % n]);
+    const seats = Array.from({ length: size }, (_, i) => TACTIC_NAMES[(i < n ? i + m : i - n + m * (size - n)) % n]);
     names.push(seats);
     setups.push({ rules, seed: seed + m, seconds, seats: seats.map((t) => TACTICS[t]) });
   }

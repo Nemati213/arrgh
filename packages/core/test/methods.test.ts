@@ -270,7 +270,7 @@ describe('удар во время метода', () => {
       .map(([head, tail, n]) => ({ start: [head, ...tail], bite: 1 + (n % (head - 1)) }));
     await fc.assert(fc.property(bodyAndBite, fc.integer({ min: 30, max: 6000 }), fc.boolean(), ({ start, bite }, cpu, shift) => {
       // вплотную за хвостом: укус на первом же шаге, до головы жертвы не достать
-      const w = quiet({ cpu, arena: 1e6 }), b = put(w, 0, 0, 0, [99, bite]);
+      const w = quiet({ cpu }), b = put(w, 0, 0, 0, [99, bite]);
       const a = put(w, b.px[1] - (radius(start[0]) + radius(bite)) * TOUCH + 1, 0, 0, start);
       const was = new Map(a.ids.map((id, i) => [id, start[i]]));
       w.press(a, shift ? shifting : insertion);

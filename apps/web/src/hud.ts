@@ -1,10 +1,13 @@
 import { STARTER, radius, reachOf, speedOf, turnOf, type Method } from '@slice/core';
 import { ticksOf, type Game } from './game.ts';
+import { drawMap } from './map.ts';
 import { END, TITLES, percent, seconds, ticksText } from './text.ts';
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
 /** Числа обновляются пять раз в секунду, код каждый кадр. */
 const EVERY = 0.2;
+/** Столько первых мест видно в таблице, игрок виден всегда. */
+const TOP = 8;
 /** Сколько секунд гаснет строка кода, по которой прошёл метод. */
 const FADE = 0.2;
 
@@ -49,13 +52,14 @@ export class Hud {
     });
   }
 
-  update(game: Game, dt: number): void {
+  update(game: Game, dt: number, window: { w: number; h: number }): void {
     this.code(game);
     this.wait -= dt;
     if (this.wait > 0) return;
     this.wait = EVERY;
     this.numbers(game);
     this.top(game);
+    drawMap($('map') as HTMLCanvasElement, game, window);
   }
 
   /** Обновить числа, не дожидаясь очереди. */
@@ -98,10 +102,11 @@ export class Hud {
   }
 
   private top({ me, world }: Game): void {
-    $('top').replaceChildren(...world.ranking().map((s, i) => {
+    $('top').replaceChildren(...world.ranking().flatMap((s, i) => {
+      if (i >= TOP && s !== me) return [];
       const row = el('div', '', s === me ? 'my' : '');
       row.append(el('span', `${i + 1}. ${s.name}`), el('span', String(s.sum)));
-      return row;
+      return [row];
     }));
   }
 }

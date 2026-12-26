@@ -21,7 +21,7 @@ export interface Rules {
   spend: number;
   /** Сколько секунд после укуса тело той же змеи не опасно голове. */
   grace: number;
-  /** Сколько еды держать на поле. */
+  /** Сколько еды держать на поле на каждую змею. */
   food: number;
   /** Средняя клетка мелкой еды. Единица попадается чаще всего, дальше всё реже. */
   foodMean: number;
@@ -31,33 +31,33 @@ export interface Rules {
   foodLife: number;
   /** Сумма тела в начале жизни. */
   startSum: number;
-  /** Радиус поля. 750 рассчитано на восьмерых, для другого числа змей площадь на змею держать той же. */
-  arena: number;
+  /** Сторона квадрата, который приходится на одну змею. Поле без края и растёт вместе с числом змей, так что теснота всегда та же. */
+  space: number;
   /** Разрешены ли a.merge и a.split. */
   merge: boolean;
 }
 
 export const RULES: Readonly<Rules> = {
   cpu: 150,
-  speed: 190,
+  speed: 95,
   slowAt99: 0.6,
-  turn: 4.5,
+  turn: 2.25,
   turnAt99: 0.4,
-  pull: 120,
+  pull: 60,
   pullEnd: 15,
   spend: 1,
-  grace: 0.5,
-  food: 100,
+  grace: 1,
+  food: 25,
   foodMean: 5,
   foodBig: 0.25,
-  foodLife: 60,
+  foodLife: 120,
   startSum: 150,
-  arena: 750,
+  space: 665,
   merge: false,
 };
 
-/** Сколько лишней еды от погибших терпит поле, дальше случайная пропадает. */
-export const EXTRA_FOOD = 700;
+/** Сколько лишней еды от погибших терпит поле на каждую змею, дальше случайная пропадает. */
+export const EXTRA_FOOD = 90;
 /** Насколько круги должны наехать друг на друга, чтобы это был удар. */
 export const TOUCH = 0.75;
 
