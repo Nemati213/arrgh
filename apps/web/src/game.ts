@@ -3,13 +3,16 @@ import {
   DT, STARTER, WorkingCopy, World, angleDiff, compareBodies, makeRng, speedOf, sumOf, turnOf,
   type Death, type GameEvent, type Input, type Method, type Op, type Rng, type Rules, type RunEnd, type Snake,
 } from '@slice/core';
+import { python } from '@slice/lang';
 
 /** Сколько змей на поле вместе с игроком. Полный круг по такому полю занимает около минуты, на экран влезает его малая часть. */
 export const SEATS = 60;
+/** Готовые методы на кнопках 1–4. Игра выполняет их Python-текст, как будет выполнять и код игрока. */
+export const METHODS: readonly Method[] = STARTER.map((m) => python(m.code));
 /** Сколько секунд светится клетка, которую тронул метод. */
 export const GLOW = 0.25;
 
-export interface LastRun { method: Method; end: RunEnd; ticks: number; line: number }
+export interface LastRun { method: Method; end: RunEnd; ticks: number; line: number; error?: Error }
 /** Чем кончилась жизнь игрока. */
 export interface Over { death: Death; sum: number; best: number; life: number; bites: number; kills: number }
 
@@ -33,7 +36,7 @@ export class Game {
   constructor(seed: number, rules: Partial<Rules> = {}) {
     this.world = new World(rules, seed, SEATS);
     this.rng = makeRng(seed ^ 0x5bd1e995);
-    this.me = this.world.add('ты', STARTER.map((m) => this.watched(m)));
+    this.me = this.world.add('ты', METHODS.map((m) => this.watched(m)));
 
     // тактик поровну, порядок случайный
     const names = [...TACTIC_NAMES], count = new Map<string, number>();
@@ -80,7 +83,7 @@ export class Game {
   private note(e: GameEvent): void {
     const { me } = this;
     if (e.type === 'bite' && e.by === me) this.bites++;
-    if (e.type === 'run' && e.snake === me) this.lastRun = { method: e.method, end: e.end, ticks: e.ticks, line: e.line };
+    if (e.type === 'run' && e.snake === me) this.lastRun = { method: e.method, end: e.end, ticks: e.ticks, line: e.line, error: e.error };
     if (e.type !== 'death') return;
     if (e.snake === me) {
       const { best, bites, kills } = this;
@@ -156,12 +159,14 @@ export function beyond(world: World, me: Snake, window: { w: number; h: number }
   return out.sort((a, b) => a.far - b.far);
 }
 
-/** Сколько тактов займёт метод на таком теле, если никто не помешает. */
-export function ticksOf(method: Method, body: readonly number[]): number {
+/** Сколько тактов займёт метод на таком теле, если никто не помешает. Дольше max не считаем: метод может и не кончиться. */
+export function ticksOf(method: Method, body: readonly number[], max = 100_000): number {
   const it = method.run(new WorkingCopy(body));
   let ticks = 0;
-  for (let r = it.next(); !r.done; r = it.next()) ticks += Math.max(1, r.value[0]);
-  return ticks;
+  try {
+    for (let r = it.next(); !r.done && ticks < max; r = it.next()) ticks += Math.max(1, r.value[0]);
+  } catch { /* упадёт с ошибкой, до неё столько и пройдёт */ }
+  return Math.min(ticks, max);
 }
 
 /** Где голова окажется на каждом из ближайших шагов, если рулить в сторону want. По этой дуге видно, как тяжело поворачивать. */

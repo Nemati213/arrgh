@@ -3,9 +3,20 @@ import type { WorkingCopy } from './copy.ts';
 /** Один оплаченный кусочек работы: [цена в тактах, номер строки, индексы, на которые смотрим...]. */
 export type Op = readonly number[];
 
+/** Ошибка в коде игрока. Строка считается с нуля, как в Op. */
+export class MethodError extends Error {
+  override name = 'MethodError';
+  readonly line: number;
+
+  constructor(line: number, message: string) {
+    super(message);
+    this.line = line;
+  }
+}
+
 /**
- * Метод игрока. Действие после yield происходит, только когда цена оплачена.
- * На этапе 2 такой же поток операций будет выдавать интерпретатор кода игрока.
+ * Метод игрока: поток операций. Действие после операции происходит, только когда её цена оплачена.
+ * Методы ниже написаны вручную, такой же поток из Python-текста выдаёт packages/lang.
  */
 export interface Method {
   name: string;

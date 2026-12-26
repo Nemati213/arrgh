@@ -13,7 +13,8 @@ export class WorkingCopy {
   /** На сколько каждого числа в копии больше, чем есть. */
   private delta = new Map<number, number>();
   private off = 0;
-  private canMerge: boolean;
+  /** Разрешены ли merge и split. */
+  readonly canMerge: boolean;
 
   constructor(body: readonly number[], canMerge = false) {
     this.canMerge = canMerge;

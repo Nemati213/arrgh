@@ -11,6 +11,7 @@
     "build": "npm run build --workspace @slice/web",
     "test": "vitest run && node --test prototype/game.test.js",
     "check": "tsc --noEmit && tsc --noEmit -p apps/web",
+    "py": "node packages/lang/src/cli.ts",
     "arena": "node packages/bots/src/arena.ts",
     "breaker": "node packages/bots/src/breaker.ts",
     "methods": "node packages/bots/src/compare.ts",

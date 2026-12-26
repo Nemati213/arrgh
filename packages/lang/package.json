@@ -1,0 +1,5 @@
+{
+  "name": "@slice/lang", "version": "0.0.0", "private": true, "type": "module", "exports": "./src/index.ts",
+  "dependencies": { "@slice/core": "0.0.0" },
+  "devDependencies": { "@slice/bots": "0.0.0" }
+}

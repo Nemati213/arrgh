@@ -1,6 +1,6 @@
 import { WorkingCopy } from './copy.ts';
 import { TAU, angleDiff, makeRng, nearestOnPath, type Rng } from './math.ts';
-import { STARTER, type Method, type Op } from './methods.ts';
+import { MethodError, STARTER, type Method, type Op } from './methods.ts';
 import { DT, EXTRA_FOOD, MAX_CELL, RULES, TOUCH, compareBodies, foodValue, gap, radius, reachOf, speedOf, sumOf, turnOf, type Rules } from './rules.ts';
 
 /** Летит в метод игрока, когда от удара пропали клетки: откусили тебя или голова сгорела о равную. */
@@ -45,7 +45,8 @@ export type GameEvent =
   | { type: 'eat'; snake: Snake; food: Food }
   | { type: 'bite'; by: Snake; victim: Snake; at: number; lost: number }
   | { type: 'death'; snake: Snake; death: Death; body: number[]; life: number }
-  | { type: 'run'; snake: Snake; method: Method; end: RunEnd; ticks: number; line: number };
+  /** line: где метод остановился. error: что сломалось, если end это error. */
+  | { type: 'run'; snake: Snake; method: Method; end: RunEnd; ticks: number; line: number; error?: Error };
 
 export class Snake {
   readonly id: number;
@@ -285,7 +286,8 @@ export class World {
       if (thrown && !run.it.throw) throw thrown;
       next = thrown ? run.it.throw!(thrown) : run.it.next();
     } catch (e) {
-      this.endRun(s, e instanceof ConcurrentModificationException ? 'crash' : 'error');
+      if (e instanceof ConcurrentModificationException) this.endRun(s, 'crash');
+      else this.endRun(s, 'error', e as Error);
       return;
     }
     const { copy } = run;
@@ -346,7 +348,7 @@ export class World {
     if (resized) this.layout(s);
   }
 
-  private endRun(s: Snake, end: RunEnd): void {
+  private endRun(s: Snake, end: RunEnd, error?: Error): void {
     const run = s.run!;
     s.run = null;
     if (s.pending.length) {
@@ -354,7 +356,8 @@ export class World {
       s.pending = [];
       this.layout(s);
     }
-    this.events.push({ type: 'run', snake: s, method: run.method, end, ticks: run.ticks, line: run.op[1] });
+    const line = error instanceof MethodError ? error.line : run.op[1];
+    this.events.push({ type: 'run', snake: s, method: run.method, end, ticks: run.ticks, line, ...(error && { error }) });
   }
 
   private grow(s: Snake, v: number): void {

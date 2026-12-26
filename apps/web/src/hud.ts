@@ -1,11 +1,13 @@
-import { STARTER, radius, reachOf, speedOf, turnOf, type Method } from '@slice/core';
-import { ticksOf, type Game } from './game.ts';
+import { radius, reachOf, speedOf, turnOf, type Method } from '@slice/core';
+import { METHODS, ticksOf, type Game } from './game.ts';
 import { drawMap } from './map.ts';
 import { END, TITLES, percent, seconds, ticksText } from './text.ts';
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
 /** Числа обновляются пять раз в секунду, код каждый кадр. */
 const EVERY = 0.2;
+/** Дольше этого время метода не считаем: метод может и не кончиться. Около трёх минут. */
+const MAX_TICKS = 30_000;
 /** Столько первых мест видно в таблице, игрок виден всегда. */
 const TOP = 8;
 /** Сколько секунд гаснет строка кода, по которой прошёл метод. */
@@ -30,6 +32,8 @@ export class Hud {
   private shown: string | null = null;
   private lines: HTMLElement[] = [];
   private wait = 0;
+  /** Чью цену считаем следующей: по одной за раз, на длинной змее это заметная работа. */
+  private turn = -1;
 
   constructor(press: (button: number) => void) {
     $('me').append('Сумма', this.sum);
@@ -39,7 +43,7 @@ export class Hud {
       $('me').append(row);
       this.rows[key as keyof typeof ROWS] = value;
     }
-    STARTER.forEach((m, i) => {
+    METHODS.forEach((m, i) => {
       const button = el('button'), time = el('small'), { title, hint } = TITLES[m.name];
       button.append(el('kbd', String(i + 1)), title, time);
       button.title = hint;
@@ -62,11 +66,14 @@ export class Hud {
     drawMap($('map') as HTMLCanvasElement, game, window);
   }
 
-  /** Обновить числа, не дожидаясь очереди. */
-  refresh(): void { this.wait = 0; }
+  /** Обновить всё сразу, не дожидаясь очереди. */
+  refresh(): void {
+    this.wait = 0;
+    this.turn = -1;
+  }
 
   private code({ me, world, lines, lastRun }: Game): void {
-    const { run } = me, method: Method = run?.method ?? lastRun?.method ?? STARTER[0];
+    const { run } = me, method: Method = run?.method ?? lastRun?.method ?? METHODS[0];
     if (this.shown !== method.name) {
       this.shown = method.name;
       this.lines = method.code.split('\n').map((text) => el('div', text, 'ln'));
@@ -83,7 +90,7 @@ export class Hud {
     this.foot.classList.toggle('bad', failed);
     put(this.foot, run ? ticksText(run.ticks)
       : !lastRun ? 'Нажми 1, 2, 3 или 4'
-      : failed ? END[lastRun.end]
+      : failed ? lastRun.error?.message ?? END[lastRun.end]
       : `${END[lastRun.end]}: ${ticksText(lastRun.ticks)}, ${seconds(lastRun.ticks / world.rules.cpu)}`);
     this.keys.forEach(({ button }, i) => button.classList.toggle('run', !!run && run.method === me.buttons[i]));
   }
@@ -98,7 +105,12 @@ export class Hud {
     put(rows.turn, percent(turnOf(H, rules) / rules.turn));
     put(rows.pull, pull ? `+${pull}` : 'нет');
     put(rows.wait, String(me.pending.length));
-    this.keys.forEach(({ time }, i) => put(time, '≈ ' + seconds(ticksOf(STARTER[i], me.body) / rules.cpu)));
+    this.keys.forEach(({ time }, i) => {
+      if (this.turn >= 0 && i !== this.turn) return;
+      const ticks = ticksOf(METHODS[i], me.body, MAX_TICKS);
+      put(time, (ticks < MAX_TICKS ? '≈ ' : 'дольше ') + seconds(ticks / rules.cpu));
+    });
+    this.turn = (this.turn + 1) % this.keys.length;
   }
 
   private top({ me, world }: Game): void {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DT, RULES, STARTER, sumOf, type Input } from '@slice/core';
 import { TACTIC_NAMES } from '@slice/bots';
-import { Game, SEATS, beyond, pathAhead, ticksOf } from '../src/game.ts';
+import { python } from '@slice/lang';
+import { Game, METHODS, SEATS, beyond, pathAhead, ticksOf } from '../src/game.ts';
 import { cells, deathText, seconds } from '../src/text.ts';
 
 const still: Input = { dir: 0, button: 0 };
@@ -84,6 +85,20 @@ describe('методы на кнопках', () => {
       expect(g.me.body).toEqual(plain.me.body);
       expect(g.lastRun).toMatchObject({ end: 'done', ticks: ticksOf(m, body) });
     });
+  });
+
+  it('кнопки выполняют Python-текст, а вечный метод подсказку на кнопке не вешает', () => {
+    expect(METHODS.map((m) => [m.name, m.code])).toEqual(STARTER.map((m) => [m.name, m.code]));
+    expect(ticksOf(python('def f(a):\n    while True: pass'), [1, 2], 500)).toBe(500);
+    expect(ticksOf(python('def f(a):\n    x = a[9]'), [1, 2])).toBe(1);
+  });
+
+  it('ошибка в методе доходит до игрока текстом и строкой', () => {
+    const g = alone([5, 9, 3]);
+    g.world.press(g.me, python('def f(a):\n    x = 1\n    y = a[9]'));
+    for (let k = 0; k < 10; k++) g.step(still);
+    expect(g.lastRun).toMatchObject({ end: 'error', line: 2, error: { message: expect.stringContaining('IndexError') } });
+    expect(g.me.body).toEqual([5, 9, 3]);
   });
 
   it('видны все строки цикла и обе сравниваемые клетки', () => {
