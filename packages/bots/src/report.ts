@@ -32,6 +32,8 @@ export interface Report {
   bites: number;
   /** Рывок за один бой, см. MatchResult. */
   dash: MatchResult['dash'];
+  /** События за все бои. */
+  trials: MatchResult['trials'];
   /** Средняя сумма живой змеи на отметках GROWTH_AT. */
   growth: number[];
   /**
@@ -66,6 +68,7 @@ export function report(results: MatchResult[], names: string[][]): Report {
     leaderLife: lifeOf(leaders), leaderDeaths: leaders.filter((l) => l.died).length, meanLife: lifeOf(lives),
     topSum: mean((r) => Math.max(...r.sums)), topLength: mean((r) => r.lengths[r.winner] ?? 0), bites: mean((r) => r.bites),
     dash: { time: mean((r) => r.dash.time), burned: mean((r) => r.dash.burned), bites: mean((r) => r.dash.bites), kills: mean((r) => r.dash.kills) },
+    trials: { passed: results.reduce((n, r) => n + r.trials.passed, 0), died: results.reduce((n, r) => n + r.trials.died, 0) },
     growth: (results[0]?.growth ?? []).map((_, i) => mean((r) => r.growth[i])),
     path: ELDER_MARKS.map((_, i) => elders.reduce((n, l) => n + l.weights[i], 0) / Math.max(1, elders.length)), elders: elders.length,
   };

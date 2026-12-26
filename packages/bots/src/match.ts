@@ -34,6 +34,8 @@ export interface MatchResult {
   bites: number;
   /** Доля времени на рывке, сколько суммы на нём сгорело и сколько укусов и убийств сделано прямо на рывке. */
   dash: { time: number; burned: number; bites: number; kills: number };
+  /** Сколько змей прошло события и сколько на них умерло. */
+  trials: { passed: number; died: number };
   /** Средняя сумма живой змеи на отметках GROWTH_AT. */
   growth: number[];
 }
@@ -47,7 +49,7 @@ export function runMatch({ rules, seed, seconds, seats }: MatchSetup): MatchResu
   const seatOf = new Map<Snake, number>();
   const led = new Float64Array(seats.length), headSum = new Float64Array(seats.length), headCount = new Float64Array(seats.length);
   seats.forEach((t, i) => seatOf.set(world.add(String(i), buttonsOf(t)), i));
-  const out: MatchResult = { winner: -1, sums: [], lengths: [], heads: [], lives: [], deaths: {}, runs: {}, bites: 0, dash: { time: 0, burned: 0, bites: 0, kills: 0 }, growth: [] };
+  const out: MatchResult = { winner: -1, sums: [], lengths: [], heads: [], lives: [], deaths: {}, runs: {}, bites: 0, dash: { time: 0, burned: 0, bites: 0, kills: 0 }, trials: { passed: 0, died: 0 }, growth: [] };
   const weights: number[][] = seats.map(() => []);
   const count = (o: Record<string, number>, k: string): void => { o[k] = (o[k] ?? 0) + 1; };
 
@@ -67,7 +69,10 @@ export function runMatch({ rules, seed, seconds, seats }: MatchSetup): MatchResu
         out.bites++;
         if (e.by.dashing) out.dash.bites++;
       } else if (e.type === 'burn') out.dash.burned += e.v;
-      else if (e.type === 'run') count(out.runs, e.method.name + ':' + e.end);
+      else if (e.type === 'judged') {
+        out.trials.passed += e.passed;
+        out.trials.died += e.died;
+      } else if (e.type === 'run') count(out.runs, e.method.name + ':' + e.end);
       else if (e.type === 'death') {
         const seat = seatOf.get(e.snake)!;
         count(out.deaths, e.death.why);

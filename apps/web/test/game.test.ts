@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { DT, RULES, STARTER, sumOf, type Input } from '@slice/core';
+import { DT, RULES, STARTER, makeTask, sumOf, ticksOf, type Input } from '@slice/core';
 import { TACTIC_NAMES } from '@slice/bots';
 import { python } from '@slice/lang';
-import { Game, METHODS, SEATS, beyond, pathAhead, rulesFrom, ticksOf } from '../src/game.ts';
-import { cells, deathText, seconds } from '../src/text.ts';
+import { Game, SEATS, beyond, pathAhead, rulesFrom } from '../src/game.ts';
+import { METHODS } from '../src/methods.ts';
+import { cells, clock, deathText, score, seconds } from '../src/text.ts';
+import { verdict } from '../src/trial.ts';
 
 const still: Input = { dir: 0, button: 0 };
 
@@ -215,7 +217,32 @@ describe('рывок', () => {
   });
 });
 
+describe('событие', () => {
+  it('не набрал порог, и это видно на экране смерти', () => {
+    const g = alone([50, 40, 30, 20, 10], { trialRest: 0.5, trialTime: 1, trialRun: 0.2 });
+    for (let k = 0; k < 60 && !g.over; k++) {
+      if (g.world.trial.task) g.world.trial.task = makeTask('up');
+      g.step(still);
+    }
+    expect(g.over).toMatchObject({ death: { why: 'trial', score: 0 }, sum: 150, kills: 0 });
+    expect(deathText(g.over!.death)).toBe('Ты не прошёл событие «По возрастанию»: оценка 0%, а надо 90%.');
+  });
+
+  it('проверка метода говорит, хватит ли оценки', () => {
+    const g = alone([5, 9]);
+    expect(verdict(g.world, [1, 2, 3, 4, 5])).toEqual([]);
+    g.world.trial.task = makeTask('up');
+    expect(verdict(g.world, [1, 2, 3, 4, 5])[0]).toContain('оценка станет 100%, надо 90%. Пройдёшь');
+    expect(verdict(g.world, [1, 2, 3, 5, 4])[0]).toContain('оценка станет 75%, надо 90%. Не хватает');
+  });
+});
+
 describe('надписи', () => {
+  it('время и оценка не врут в свою пользу', () => {
+    expect([300, 299.2, 60, 59.01, 0.01, 0, -1].map(clock)).toEqual(['5:00', '5:00', '1:00', '1:00', '0:01', '0:00', '0:00']);
+    expect([0.9, 0.899, 1, 0.29].map(score)).toEqual(['90%', '89%', '100%', '29%']);
+  });
+
   it('числа склоняются', () => {
     expect([1, 2, 5, 11, 12, 21, 104, 111].map(cells)).toEqual(
       ['1 клетка', '2 клетки', '5 клеток', '11 клеток', '12 клеток', '21 клетка', '104 клетки', '111 клеток']);

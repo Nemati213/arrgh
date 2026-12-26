@@ -1,13 +1,17 @@
-import type { Death, RunEnd } from '@slice/core';
+import type { Death, Method, RunEnd } from '@slice/core';
 import type { Over } from './game.ts';
+import { METHODS, type Check } from './methods.ts';
 
 /** Как готовые методы называются на кнопках. */
-export const TITLES: Record<string, { title: string; hint: string }> = {
+const TITLES: Record<string, { title: string; hint: string }> = {
   reload: { title: 'reload', hint: 'самую крупную в голову' },
   insertion: { title: 'вставками', hint: 'сортировка по убыванию' },
   reverse: { title: 'разворот', hint: 'хвост станет головой' },
   drop: { title: 'сброс хвоста', hint: 'минус четверть тела' },
 };
+/** Свой метод называется так, как его функция. */
+export const titleOf = (m: Method): { title: string; hint: string } =>
+  (METHODS.some((ready) => ready.code === m.code) ? TITLES[m.name] : { title: m.name, hint: 'твой код' });
 
 /** 1 клетка, 2 клетки, 5 клеток. */
 export function plural(n: number, one: string, few: string, many: string): string {
@@ -22,15 +26,36 @@ export function seconds(s: number): string {
   return (s < 10 ? s.toFixed(1).replace('.', ',') : String(Math.round(s))) + ' с';
 }
 
+/** Сколько осталось: 4:07. */
+export function clock(s: number): string {
+  const whole = Math.max(0, Math.ceil(s - 1e-6));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
 export const percent = (x: number): string => Math.round(x * 100) + '%';
+/** Оценка вниз до целого: 89,9 это ещё не 90. */
+export const score = (x: number): string => Math.floor(x * 100 + 1e-6) + '%';
 
 export const END: Record<RunEnd, string> = { done: 'Готово', stopped: 'Прервано', crash: 'ConcurrentModificationException', error: 'Ошибка в методе' };
 
 export function deathText(d: Death): string {
+  if (d.why === 'trial') return `Ты не прошёл событие «${d.task.title}»: оценка ${score(d.score)}, а надо ${score(d.task.pass)}.`;
   if (d.why === 'burn') return `Ты укусил равную клетку (${d.by.name}) последней своей. Сгорели обе.`;
   if (d.why === 'side') return `Ты укусил клетку ${d.its} (${d.by.name}), а голова у тебя была ${d.mine}. Кусать можно только то, что меньше головы.`;
   if (d.mine === d.its) return `Лоб в лоб (${d.by.name}). Головы равны, обе ${d.mine}, но дальше его тело сильнее.`;
   return `Лоб в лоб (${d.by.name}): голова ${d.its} против твоей ${d.mine}.`;
+}
+
+/** Что сказать после проверки метода. mine: проверяли на змее игрока, а не на пробной. */
+export function checkText(r: Check, before: readonly number[], mine: boolean, cpu: number): string[] {
+  const out = [r.end === 'endless' ? `Не закончился за ${seconds(r.ticks / cpu)}, похоже на вечный цикл`
+    : r.error ? `Строка ${r.error.line + 1}. ${r.error.message}`
+    : `${ticksText(r.ticks)}, в бою ${r.ticks / cpu < 0.05 ? 'меньше 0,1 с' : seconds(r.ticks / cpu)}`];
+  if (r.refused === 'extra') out.push('Тело такое не примет: появились числа, которых в нём не было');
+  if (r.refused === 'empty') out.push('Тело такое не примет: клеток не осталось');
+  out.push(`${mine ? 'Твоя змея' : 'Пробная змея'}: ${before.join(' ')}`, `Станет: ${r.body.join(' ')}`);
+  if (r.said.length) out.push(`print: ${r.said.join('\n')}`);
+  return out;
 }
 
 export const lifeText = (o: Over): string =>

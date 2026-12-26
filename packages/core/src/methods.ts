@@ -1,4 +1,4 @@
-import type { WorkingCopy } from './copy.ts';
+import { WorkingCopy } from './copy.ts';
 
 /** Один оплаченный кусочек работы: [цена в тактах, номер строки, индексы, на которые смотрим...]. */
 export type Op = readonly number[];
@@ -23,6 +23,16 @@ export interface Method {
   /** Тот же метод на Python, номера строк в Op относятся к нему. */
   code: string;
   run(a: WorkingCopy): Iterator<Op, void>;
+}
+
+/** Сколько тактов займёт метод на таком теле, если никто не помешает. Дольше max не считаем: метод может и не кончиться. */
+export function ticksOf(method: Method, body: readonly number[], max = 100_000): number {
+  const it = method.run(new WorkingCopy(body));
+  let ticks = 0;
+  try {
+    for (let r = it.next(); !r.done && ticks < max; r = it.next()) ticks += Math.max(1, r.value[0]);
+  } catch { /* упадёт с ошибкой, до неё столько и пройдёт */ }
+  return Math.min(ticks, max);
 }
 
 export const reload: Method = {

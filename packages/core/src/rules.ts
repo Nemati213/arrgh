@@ -37,6 +37,12 @@ export interface Rules {
   startSum: number;
   /** Сторона квадрата, который приходится на одну змею. Поле без края и растёт вместе с числом змей, так что теснота всегда та же. */
   space: number;
+  /** Сколько секунд даётся на событие, от правила до суда. 0 выключает события. */
+  trialTime: number;
+  /** Последние столько секунд код писать нельзя, только запускать, а еда не липнет. */
+  trialRun: number;
+  /** Перерыв между событиями, с него всё и начинается. */
+  trialRest: number;
   /** Разрешены ли a.merge и a.split. */
   merge: boolean;
 }
@@ -59,6 +65,9 @@ export const RULES: Readonly<Rules> = {
   foodLife: 120,
   startSum: 150,
   space: 665,
+  trialTime: 300,
+  trialRun: 30,
+  trialRest: 60,
   merge: false,
 };
 

@@ -1,5 +1,6 @@
 import { DT, TOUCH, angleDiff, compareBodies, radius, reachOf, speedOf, turnOf, type Input, type Method, type Rng, type Snake, type World } from '@slice/core';
 import { LIBRARY, useful, type MethodName } from './methods.ts';
+import { trialButton } from './solutions.ts';
 import type { Tactic } from './tactics.ts';
 
 /** Как далеко бот видит: примерно до края экрана игрока. */
@@ -32,6 +33,8 @@ export function drive(world: World, s: Snake, t: Tactic, rng: Rng): void {
 
 /** Решение бота: ему видно то же, что игроку на экране. */
 export function think(world: World, s: Snake, t: Tactic, rng: Rng): Input {
+  // перед судом бот занят только порядком: еду не ищет, никого не ловит, а другие кнопки всё бы испортили
+  const job = trialButton(world, s), busy = job !== null;
   const { rules } = world, body = s.body, H = body[0], speed = speedOf(H, rules), fast = speedOf(H, rules, true), turn = turnOf(H, rules);
 
   // какая голова будет, если перед охотой нажать свою кнопку: мелкая видит и ту добычу, что возьмёт после reload
@@ -59,7 +62,7 @@ export function think(world: World, s: Snake, t: Tactic, rng: Rng): Input {
     prey = !food;
     worth = food;
   };
-  for (const f of world.foodNear(s.x, s.y, VIEW)) if (f.v >= t.minFood) consider(t.food * Math.pow(f.v, t.taste), f.x, f.y, f.v);
+  if (!busy) for (const f of world.foodNear(s.x, s.y, VIEW)) if (f.v >= t.minFood) consider(t.food * Math.pow(f.v, t.taste), f.x, f.y, f.v);
 
   // ------------------------------------------------ опасности
   const threats: number[] = [];
@@ -79,13 +82,13 @@ export function think(world: World, s: Snake, t: Tactic, rng: Rng): Input {
           awayX -= ex / dHead;
           awayY -= ey / dHead;
         }
-      } else if (t.duel) consider(t.duel * Math.sqrt(e.sum), e.x + Math.cos(e.dir) * dHead * 0.5, e.y + Math.sin(e.dir) * dHead * 0.5, 0);
+      } else if (t.duel && !busy) consider(t.duel * Math.sqrt(e.sum), e.x + Math.cos(e.dir) * dHead * 0.5, e.y + Math.sin(e.dir) * dHead * 0.5, 0);
     }
     let tail = 0;
     for (let i = n - 1; i >= 1; i--) {
       const c = eb[i], dx = world.way(s.x, e.px[i]), dy = world.way(s.y, e.py[i]);
       if (c >= H && dx < 240 && dx > -240 && dy < 240 && dy > -240) threats.push(dx, dy, (radius(c) + radius(H)) * TOUCH + t.care);
-      if (c < power && t.bite && i >= n * t.from && Math.abs(dx) < VIEW && Math.abs(dy) < VIEW) {
+      if (c < power && t.bite && !busy && i >= n * t.from && Math.abs(dx) < VIEW && Math.abs(dy) < VIEW) {
         const gain = tail - t.thrift * c;
         if (gain > 0) {
           // клетка уползает вперёд по телу, целимся туда, где она будет
@@ -102,7 +105,7 @@ export function think(world: World, s: Snake, t: Tactic, rng: Rng): Input {
   desired += (rng() - 0.5) * 0.15;
 
   // ------------------------------------------------ рывок: удрать, а если кнопки не нужны, то догнать
-  const button = chooseButton(s, t, danger, prey);
+  const button = job ?? chooseButton(s, t, danger, prey);
   let dash = false;
   if (chased) {
     // рывок обронит метод, поэтому сначала спасительная кнопка, и только если её нет, бежать

@@ -1,6 +1,7 @@
 import { WorkingCopy } from './copy.ts';
 import { TAU, angleDiff, makeRng, nearestOnPath, type Rng } from './math.ts';
 import { MethodError, STARTER, type Method, type Op } from './methods.ts';
+import { nextTask, type Task, type Trial } from './trials.ts';
 import { DT, EXTRA_FOOD, MAX_CELL, RULES, TOUCH, compareBodies, foodValue, gap, radius, reachOf, speedOf, sumOf, turnOf, type Rules } from './rules.ts';
 
 /** Летит в метод игрока, когда под ним пропали клетки: откусили тебя, голова сгорела о равную или ты пошёл на рывок. */
@@ -38,7 +39,9 @@ export type Death =
   /** Сгорел последней клеткой о равную. */
   | { why: 'burn'; by: Snake }
   /** head: лоб в лоб, side: укусил клетку крупнее головы. */
-  | { why: 'head' | 'side'; by: Snake; mine: number; its: number };
+  | { why: 'head' | 'side'; by: Snake; mine: number; its: number }
+  /** Не набрал порог в событии. */
+  | { why: 'trial'; by: null; task: Task; score: number };
 
 export type GameEvent =
   /** Еда уже снята с поля. Крошечная голова хватает её издалека. */
@@ -47,6 +50,10 @@ export type GameEvent =
   /** Рывок съел клетку с хвоста, она лежала в точке x, y. */
   | { type: 'burn'; snake: Snake; v: number; x: number; y: number }
   | { type: 'death'; snake: Snake; death: Death; body: number[]; life: number }
+  /** Объявлено правило. */
+  | { type: 'task'; task: Task }
+  /** Суд: сколько змей прошло и сколько умерло. */
+  | { type: 'judged'; task: Task; passed: number; died: number }
   /** line: где метод остановился. error: что сломалось, если end это error. */
   | { type: 'run'; snake: Snake; method: Method; end: RunEnd; ticks: number; line: number; error?: Error };
 
@@ -118,6 +125,9 @@ export class World {
   /** Через столько точек поле повторяется по каждой оси. */
   readonly side: number;
   readonly rng: Rng;
+  readonly trial: Trial;
+  /** Своя случайность, чтобы события не меняли еду и места на поле. */
+  private readonly trialRng: Rng;
   snakes: Snake[] = [];
   food: Food[] = [];
   events: GameEvent[] = [];
@@ -136,6 +146,8 @@ export class World {
     this.seats = seats;
     this.side = this.rules.space * Math.sqrt(seats);
     this.rng = makeRng(seed);
+    this.trialRng = makeRng(seed ^ 0x3c6ef372);
+    this.trial = { task: null, left: this.rules.trialRest, n: 0, last: null };
     this.square = this.side / SIDE;
     for (let i = 0; i < SIDE * SIDE; i++) this.grid.push([]);
   }
@@ -598,6 +610,49 @@ export class World {
     if (grew) this.layout(s);
   }
 
+  // ------------------------------------------------------------ события
+
+  /** Остались последние секунды: код уже не пишут, а только запускают. */
+  get lastCall(): boolean { return !!this.trial.task && this.trial.left <= this.rules.trialRun; }
+
+  /** Игрок пишет код: поле стоит, а время на событие идёт. Последние секунды так не потратить, они нужны на поле. */
+  think(seconds: number): void {
+    const { trial, rules } = this;
+    if (trial.task && trial.left > rules.trialRun) trial.left = Math.max(rules.trialRun, trial.left - seconds);
+  }
+
+  private clock(): void {
+    const { trial, rules } = this;
+    if (!rules.trialTime) return;
+    trial.left -= DT;
+    if (trial.left > 1e-6) return;
+    if (trial.task) {
+      this.judge(trial.task);
+      trial.task = null;
+      trial.left = rules.trialRest;
+    } else {
+      trial.task = nextTask(this.trialRng, trial.n++, trial.last?.task.id ?? null);
+      trial.left = rules.trialTime;
+      this.events.push({ type: 'task', task: trial.task });
+    }
+  }
+
+  /** Кто не набрал порог, умирает. Родившихся в последние секунды не судят: они не успели бы. */
+  private judge(task: Task): void {
+    let passed = 0, died = 0;
+    for (const s of this.snakes) {
+      if (!s.alive || this.time - s.bornAt < this.rules.trialRun) continue;
+      const score = task.score(s.body);
+      if (score >= task.pass) passed++;
+      else {
+        died++;
+        this.die(s, { why: 'trial', by: null, task, score });
+      }
+    }
+    this.trial.last = { task, passed, died };
+    this.events.push({ type: 'judged', task, passed, died });
+  }
+
   step(): void {
     this.tick++;
     this.refillFood();
@@ -605,7 +660,9 @@ export class World {
     for (const s of this.snakes) if (s.alive && s.run) this.compute(s);
     for (const s of this.snakes) if (s.alive) this.move(s);
     this.collide();
-    for (const s of this.snakes) if (s.alive) this.eat(s);
+    // перед судом еда не липнет: иначе она ломала бы готовый порядок быстрее, чем метод его собирает
+    if (!this.lastCall) for (const s of this.snakes) if (s.alive) this.eat(s);
+    this.clock();
   }
 
   /** Места в таблице: по сумме тела. */

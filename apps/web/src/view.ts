@@ -79,7 +79,10 @@ export class View {
         this.embers.push({ v: e.v, x: e.x, y: e.y, age: 0 });
       } else if (e.type === 'run') {
         if (e.snake === me && e.end === 'crash') this.say('ConcurrentModificationException', me.x, me.y + 30, '#ff8d98');
-      } else if (e.death.by === me) this.say(`${e.snake.name}: конец`, e.snake.x, e.snake.y, EVEN, true);
+      } else if (e.type === 'judged') {
+        // кто родился под самый конец, того не судили
+        if (me.alive && game.world.time - me.bornAt >= game.world.rules.trialRun) this.say('Прошёл событие!', me.x, me.y, GOOD, true);
+      } else if (e.type === 'death' && e.death.by === me) this.say(`${e.snake.name}: конец`, e.snake.x, e.snake.y, EVEN, true);
     }
   }
 

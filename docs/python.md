@@ -12,7 +12,7 @@
 
 - **Команды:** `if`, `while`, `for` с `else`, `break`, `continue`, `def` (и внутри функций), `return`, `try`, `raise`, `assert`, `del`, `global`, `nonlocal`. Подсказки типов читаются и ничего не делают.
 - **Значения:** целые и дробные числа, строки, списки, кортежи, `range`, `None`. Срезы, `[x for x in a if x < p]`, цепочки `0 <= i < n`.
-- **Функции:** `len`, `range`, `abs`, `int`, `float`, `bool`, `str`, `list`, `tuple`, `enumerate`, `zip`, `print` [П]. Печатать в игре пока некуда.
+- **Функции:** `len`, `range`, `abs`, `int`, `float`, `bool`, `str`, `list`, `tuple`, `enumerate`, `zip`, `print` [П]. Напечатанное видно в редакторе после «Проверить», в бою пропадает.
 - **У списка:** `append`, `pop`, `insert`, `extend`, `copy`, `clear` [П]. У тела ещё `merge` и `split`, если их разрешат правила.
 
 **Отключено, «пиши сам» [В]:** `sort`, `sorted`, `reverse`, `reversed`, `min`, `max`, `sum`, `any`, `all`, `map`, `filter`, `index`, `count`, `remove`. Свою функцию с таким именем написать можно.

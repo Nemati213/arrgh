@@ -1,23 +1,34 @@
 import { DT } from '@slice/core';
+import { Editor } from './editor.ts';
 import { Game, rulesFrom } from './game.ts';
 import { Hud, hideScreen, showScreen } from './hud.ts';
+import { MyMethods, type Store } from './methods.ts';
 import { deathText, lifeText } from './text.ts';
 import { View } from './view.ts';
 
-/** menu: игрок ещё не вышел на поле. dead: съели, поле живёт дальше. На паузе всё стоит. */
-type State = 'menu' | 'play' | 'pause' | 'dead';
+/** menu: игрок ещё не вышел на поле. dead: съели, поле живёт дальше. На паузе и пока открыт код (code) всё стоит. */
+type State = 'menu' | 'play' | 'pause' | 'dead' | 'code';
 
 const canvas = document.getElementById('field') as HTMLCanvasElement;
 // ?seed=5 повторяет то же поле с теми же ботами, ?dash=5&speed=120 меняет правила, чтобы попробовать их на ощупь
 const query = new URLSearchParams(location.search), fixed = Number(query.get('seed')), changed = rulesFrom(query);
-const newGame = (): Game => new Game(fixed || Math.floor(Math.random() * 2 ** 32), changed);
+const mine = new MyMethods(browserStore());
+const newGame = (): Game => new Game(fixed || Math.floor(Math.random() * 2 ** 32), changed, mine.ready);
 
 let game = newGame(), state: State = 'menu', button = 0, screenAt = 0;
+/** Откуда открыли код, туда и вернёмся. */
+let back: State = 'menu';
 let mouse = { x: 1, y: 0 };
 /** Чем сейчас держат рывок. Shift у Windows занят залипанием клавиш, поэтому есть и кнопка мыши. */
 const holds = new Set<'key' | 'mouse' | 'button'>();
 const view = new View(canvas);
-const hud = new Hud(press, (on) => hold('button', on));
+const hud = new Hud(press, (on) => hold('button', on), openCode);
+const editor = new Editor(mine, () => game, closeCode);
+
+/** Браузер может запретить странице хранить данные, тогда код живёт до её закрытия. */
+function browserStore(): Store | null {
+  try { return localStorage; } catch { return null; }
+}
 
 function press(n: number): void { if (state === 'play') button = n; }
 function hold(by: 'key' | 'mouse' | 'button', on: boolean): void { if (on) holds.add(by); else holds.delete(by); }
@@ -25,7 +36,7 @@ function hold(by: 'key' | 'mouse' | 'button', on: boolean): void { if (on) holds
 // ---------------------------------------------------------------- экраны
 
 function screen(title: string, parts: (string | string[])[], ok: string): void {
-  showScreen(title, parts, ok, go);
+  showScreen(title, parts, ok, go, openCode);
   screenAt = performance.now();
 }
 
@@ -50,6 +61,25 @@ function pause(): void {
   screen('Пауза', ['Поле ждёт тебя.'], 'Дальше');
 }
 
+function openCode(): void {
+  // последние секунды перед судом только на то, чтобы запустить написанное
+  if (state === 'code' || (game.world.lastCall && game.me.alive)) return;
+  back = state;
+  state = 'code';
+  holds.clear();
+  editor.open(back === 'play' || back === 'pause' ? 'В бой' : 'Готово');
+}
+
+function closeCode(): void {
+  if (state !== 'code') return;
+  state = back;
+  screenAt = performance.now();
+  editor.hide();
+  game.equip(mine.ready);
+  hud.refresh();
+  if (state === 'pause') go();
+}
+
 // ---------------------------------------------------------------- управление
 
 function aim(e: PointerEvent): void { mouse = { x: e.clientX - innerWidth / 2, y: e.clientY - innerHeight / 2 }; }
@@ -62,6 +92,15 @@ for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => 
 
 addEventListener('keyup', (e) => { if (e.key === 'Shift') hold('key', false); });
 addEventListener('keydown', (e) => {
+  if (state === 'code') { // остальные клавиши нужны редактору
+    if (e.key === 'Escape') closeCode();
+    return;
+  }
+  if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    openCode();
+    return;
+  }
   if (e.key === 'Shift') hold('key', true);
   if (e.repeat) return;
   const digit = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
@@ -86,7 +125,12 @@ function frame(now: number): void {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)), { me } = game;
   last = now;
   const want = Math.hypot(mouse.x, mouse.y) > 8 ? Math.atan2(mouse.y, mouse.x) : me.dir;
-  if (state !== 'pause') {
+  if (state === 'code') {
+    game.world.think(dt);
+    if (game.world.lastCall && game.me.alive) closeCode(); else editor.update();
+  }
+  const frozen = state === 'pause' || state === 'code';
+  if (!frozen) {
     left += dt;
     for (; left >= DT; left -= DT) {
       view.show(game, game.step({ dir: want, button, dash: holds.size > 0 }));
@@ -97,7 +141,7 @@ function frame(now: number): void {
       screen('Тебя больше нет', [deathText(game.over.death), lifeText(game.over)], 'Ещё раз');
     }
   }
-  view.draw(game, left / DT, state === 'pause' ? 0 : dt, state === 'play' ? want : null);
+  view.draw(game, left / DT, frozen ? 0 : dt, state === 'play' ? want : null);
   hud.update(game, dt, view.window);
   requestAnimationFrame(frame);
 }
@@ -114,7 +158,8 @@ screen('Слайс', [
     'Держи Shift или кнопку мыши, и змея рванёт вчетверо быстрее. Рывок сжигает числа с хвоста и обрывает код: либо удираешь, либо сортируешь.',
     'Стрелки у края экрана показывают чужие головы: красная сильнее тебя, зелёная слабее. Стрелка пульсирует, если змея ползёт на тебя.',
   ],
-  'Кнопки 1–4 запускают код, который перестраивает тело прямо на ходу: крупную в голову, сортировка, разворот, сброс хвоста. P ставит паузу.',
+  'Раз в несколько минут приходит событие: правило, под которое надо перестроить змею. На код и перестройку пять минут, пока пишешь, часы идут. Не набрал нужную оценку, умер. Боты тоже.',
+  'Кнопки 1–4 запускают код, который перестраивает тело прямо на ходу: крупную в голову, сортировка, разворот, сброс хвоста. Свой код пишешь по Tab, поле на это время замирает. P ставит паузу.',
 ], 'Играть');
 requestAnimationFrame(frame);
 

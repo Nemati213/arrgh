@@ -1,14 +1,12 @@
 import { TACTICS, TACTIC_NAMES, buttonsOf, drive, type Tactic } from '@slice/bots';
 import {
-  DT, RULES, STARTER, WorkingCopy, World, angleDiff, compareBodies, makeRng, speedOf, sumOf, turnOf,
+  DT, RULES, World, angleDiff, compareBodies, makeRng, speedOf, sumOf, turnOf,
   type Death, type GameEvent, type Input, type Method, type Op, type Rng, type Rules, type RunEnd, type Snake,
 } from '@slice/core';
-import { python } from '@slice/lang';
+import { METHODS } from './methods.ts';
 
 /** Сколько змей на поле вместе с игроком. Полный круг по такому полю занимает около минуты, на экран влезает его малая часть. */
 export const SEATS = 60;
-/** Готовые методы на кнопках 1–4. Игра выполняет их Python-текст, как будет выполнять и код игрока. */
-export const METHODS: readonly Method[] = STARTER.map((m) => python(m.code));
 /** Сколько секунд светится клетка, которую тронул метод. */
 export const GLOW = 0.25;
 
@@ -32,11 +30,14 @@ export class Game {
   private readonly bots = new Map<Snake, Tactic>();
   private readonly rng: Rng;
   private op: Op | null = null;
+  /** Методы на кнопках игрока, без подглядывания: по ним считают цену и рисуют подписи. */
+  methods: readonly Method[];
 
-  constructor(seed: number, rules: Partial<Rules> = {}) {
+  constructor(seed: number, rules: Partial<Rules> = {}, methods: readonly Method[] = METHODS) {
+    this.methods = methods;
     this.world = new World(rules, seed, SEATS);
     this.rng = makeRng(seed ^ 0x5bd1e995);
-    this.me = this.world.add('ты', METHODS.map((m) => this.watched(m)));
+    this.me = this.world.add('ты', methods.map((m) => this.watched(m)));
 
     // тактик поровну, порядок случайный
     const names = [...TACTIC_NAMES], count = new Map<string, number>();
@@ -52,6 +53,14 @@ export class Game {
       this.bots.set(s, TACTICS[name]);
       this.world.spawn(s);
     }
+  }
+
+  /** Новые методы на кнопки. Что уже запущено, доработает по старому коду. */
+  equip(methods: readonly Method[]): void {
+    const { me } = this;
+    me.buttons = methods.map((m, i) => (m === this.methods[i] ? me.buttons[i] : this.watched(m)));
+    this.methods = methods;
+    if (this.lastRun && !me.buttons.includes(this.lastRun.method)) this.lastRun = null;
   }
 
   /** Игрок начинает новую жизнь на том же поле. */
@@ -163,16 +172,6 @@ export function beyond(world: World, me: Snake, window: { w: number; h: number }
     out.push({ snake, x, y, far, order: compareBodies(me.body, snake.body), coming: Math.abs(angleDiff(Math.atan2(-y, -x), snake.dir)) < 0.6 });
   }
   return out.sort((a, b) => a.far - b.far);
-}
-
-/** Сколько тактов займёт метод на таком теле, если никто не помешает. Дольше max не считаем: метод может и не кончиться. */
-export function ticksOf(method: Method, body: readonly number[], max = 100_000): number {
-  const it = method.run(new WorkingCopy(body));
-  let ticks = 0;
-  try {
-    for (let r = it.next(); !r.done && ticks < max; r = it.next()) ticks += Math.max(1, r.value[0]);
-  } catch { /* упадёт с ошибкой, до неё столько и пройдёт */ }
-  return Math.min(ticks, max);
 }
 
 /** Где голова окажется на каждом из ближайших шагов, если рулить в сторону want. По этой дуге видно, как тяжело поворачивать. */
