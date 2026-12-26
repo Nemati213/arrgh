@@ -1,9 +1,9 @@
 import { WorkingCopy } from './copy.ts';
 import { TAU, angleDiff, makeRng, nearestOnPath, type Rng } from './math.ts';
 import { STARTER, type Method, type Op } from './methods.ts';
-import { DT, EXTRA_FOOD, MAX_CELL, RULES, TOUCH, compareBodies, gap, radius, speedOf, sumOf, type Rules } from './rules.ts';
+import { DT, EXTRA_FOOD, MAX_CELL, RULES, TOUCH, compareBodies, foodValue, gap, radius, reachOf, speedOf, sumOf, turnOf, type Rules } from './rules.ts';
 
-/** Летит в метод игрока, когда тело изменилось от удара. */
+/** Летит в метод игрока, когда от удара пропали клетки: откусили тебя или голова сгорела о равную. */
 export class ConcurrentModificationException extends Error {
   override name = 'ConcurrentModificationException';
 }
@@ -23,6 +23,11 @@ export type RunEnd = 'done' | 'stopped' | 'crash' | 'error';
 export interface Run {
   method: Method;
   copy: WorkingCopy;
+  /**
+   * Каким числом метод видит каждую клетку тела. Расходится с телом после своего укуса:
+   * голова потрачена, а метод до конца работает со старым числом, иначе сломалась бы любая сортировка.
+   */
+  seen: number[];
   it: Iterator<Op, void>;
   op: Op;
   budget: number;
@@ -213,7 +218,7 @@ export class World {
   }
 
   private refillFood(): void {
-    const { food: need, foodSkew, foodLife, arena } = this.rules;
+    const { food: need, foodLife, arena } = this.rules;
     // целая часть пропадает всегда, дробная с такой вероятностью
     const stale = Math.floor((this.food.length * DT) / foodLife + this.rng());
     const limit = Math.min(need + EXTRA_FOOD, this.food.length - stale);
@@ -224,7 +229,7 @@ export class World {
     }
     while (this.food.length < need) {
       const a = this.rng() * TAU, r = Math.sqrt(this.rng()) * arena * 0.96;
-      this.putFood(Math.cos(a) * r, Math.sin(a) * r, 1 + Math.floor(MAX_CELL * Math.pow(this.rng(), foodSkew)));
+      this.putFood(Math.cos(a) * r, Math.sin(a) * r, foodValue(this.rng(), this.rules));
     }
   }
 
@@ -255,7 +260,7 @@ export class World {
     if (s.run) this.endRun(s, 'stopped');
     if (was === method) return;
     const copy = new WorkingCopy(s.body, this.rules.merge);
-    s.run = { method, copy, it: method.run(copy), op: [0, 0], budget: 0, ticks: 0 };
+    s.run = { method, copy, seen: s.body.slice(), it: method.run(copy), op: [0, 0], budget: 0, ticks: 0 };
     this.advance(s, s.run);
   }
 
@@ -271,45 +276,57 @@ export class World {
     const { copy } = run;
     if (copy.dirty) {
       copy.dirty = false;
-      if (copy.matches && copy.length) this.reorder(s, copy.values);
+      if (copy.matches && copy.length) this.reorder(s, run, copy.values);
     }
     if (!next.done) {
       run.op = next.value;
       return;
     }
     if (!copy.matches && !copy.hasExtra && copy.length) {
+      const fallen = new Set<number>();
       for (const v of copy.missing()) {
         // падает последняя из одинаковых, склеенной на месте ещё нет, она падает с хвоста
-        const i = s.body.lastIndexOf(v), at = i < 0 ? s.body.length - 1 : i;
-        this.shed(s.px[at], s.py[at], v);
+        let at = run.seen.length - 1;
+        while (at >= 0 && (run.seen[at] !== v || fallen.has(at))) at--;
+        if (at >= 0) fallen.add(at);
+        const from = at < 0 ? s.body.length - 1 : at;
+        this.shed(s.px[from], s.py[from], at < 0 ? v : s.body[at]);
       }
-      this.reorder(s, copy.values);
+      this.reorder(s, run, copy.values, fallen);
     }
     this.endRun(s, 'done');
   }
 
-  /** Тело принимает порядок копии, номера клеток переезжают вместе с числами. */
-  private reorder(s: Snake, order: readonly number[]): void {
-    const { body, ids } = s, n = order.length;
-    const newIds = new Array<number>(n);
+  /** Тело принимает порядок копии, номера клеток и их настоящие числа переезжают вместе. Клетки из fallen уже упали. */
+  private reorder(s: Snake, run: Run, order: readonly number[], fallen?: ReadonlySet<number>): void {
+    const { body, ids } = s, { seen } = run, n = order.length;
+    const newIds = new Array<number>(n), newBody = order.slice();
     const spare = new Map<number, number[]>();
     let odd = 0;
     for (let i = 0; i < Math.max(n, body.length); i++) {
-      if (i < n && i < body.length && order[i] === body[i]) { newIds[i] = ids[i]; continue; }
+      const here = i < body.length && !fallen?.has(i);
+      if (here && i < n && order[i] === seen[i]) {
+        newIds[i] = ids[i];
+        newBody[i] = body[i];
+        continue;
+      }
       if (i < n) { newIds[i] = 0; odd++; }
-      if (i < body.length) {
-        const list = spare.get(body[i]);
-        if (list) list.push(ids[i]); else spare.set(body[i], [ids[i]]);
+      if (here) {
+        const list = spare.get(seen[i]);
+        if (list) list.push(i); else spare.set(seen[i], [i]);
       }
     }
     for (let i = 0; odd && i < n; i++) {
       if (newIds[i]) continue;
-      newIds[i] = spare.get(order[i])?.shift() ?? this.nextCell++;
+      const from = spare.get(order[i])?.shift();
+      newIds[i] = from === undefined ? this.nextCell++ : ids[from];
+      if (from !== undefined) newBody[i] = body[from];
       odd--;
     }
     const resized = n !== body.length;
-    s.body = order.slice();
+    s.body = newBody;
     s.ids = newIds;
+    run.seen = order.slice();
     // у каждой клетки всегда есть место на поле, иначе упавшая еда окажется нигде
     if (resized) this.layout(s);
   }
@@ -384,7 +401,7 @@ export class World {
 
   private move(s: Snake): void {
     if (this.time < s.bounceUntil) s.want = s.dir;
-    const max = this.rules.turn * DT;
+    const max = turnOf(s.body[0], this.rules) * DT;
     s.dir += Math.max(-max, Math.min(max, angleDiff(s.want, s.dir)));
     const step = speedOf(s.body[0], this.rules) * DT;
     s.x0 = s.x;
@@ -493,9 +510,11 @@ export class World {
     for (const s of new Set([...cuts.keys(), ...heads.keys()])) {
       if (dead.has(s)) continue;
       this.layout(s);
-      if (!s.run) continue;
+      // свой укус метод не роняет, пока клетки те же. Со склейкой старым числам верить нельзя: они сложатся
+      if (!s.run || (!cuts.has(s) && heads.get(s)!.value && !this.rules.merge)) continue;
       // метод может поймать исключение и продолжить уже с настоящим телом
       s.run.copy.reset(s.body);
+      s.run.seen = s.body.slice();
       this.advance(s, s.run, new ConcurrentModificationException());
     }
     for (const [s, death] of dead) this.die(s, death);
@@ -512,7 +531,7 @@ export class World {
   }
 
   private eat(s: Snake): void {
-    const reach = radius(s.body[0]) + 14;
+    const reach = reachOf(s.body[0], this.rules);
     let grew = false;
     for (const f of this.foodNear(s.x, s.y, reach)) {
       if (Math.hypot(f.x - s.x, f.y - s.y) > reach) continue;

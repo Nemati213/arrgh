@@ -1,5 +1,6 @@
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { STARTER, WorkingCopy, drop, insertion, reload, reverse, type Method } from '../src/index.ts';
+import { STARTER, TOUCH, WorkingCopy, drop, insertion, radius, reload, reverse, type Method } from '../src/index.ts';
 import { flank, foodValues, method, present, put, quiet, steps, until } from './helpers.ts';
 
 function runAll(m: Method, body: number[], merge = false): { body: number[]; food: number[] } {
@@ -192,13 +193,97 @@ describe('такты и кнопки', () => {
 });
 
 describe('удар во время метода', () => {
-  it('роняет метод и у жертвы, и у нападающего', () => {
-    const { w, a, b } = flank([40, 1, 2], [50, 20, 12, 7, 8], 2, { cpu: 30 });
+  // сортировка сдвигом из учебника: пока ищет место, вынутое число лежит в переменной, а соседнее записано дважды
+  const shifting = method(function* (a) {
+    for (let i = 1; i < a.length; i++) {
+      yield [2, 0];
+      const key = a.get(i);
+      let j = i - 1;
+      for (; j >= 0 && a.get(j) < key; j--) {
+        yield [5, 0];
+        a.set(j + 1, a.get(j));
+      }
+      yield [3, 0];
+      a.set(j + 1, key);
+    }
+  });
+
+  it('откусили тебя: метод падает, твой укус свой метод не роняет', () => {
+    const { w, a, b } = flank([40, 1, 2], [50, 20, 12], 2, { cpu: 30 });
     w.press(a, insertion);
     w.press(b, insertion);
+    until(w, () => b.body.length < 3);
+    expect(b.run).toBe(null);
+    expect(a.run).not.toBe(null);
+    expect(a.body).toEqual([28, 1, 2]);
+    until(w, () => !a.run);
+    expect(a.body).toEqual([28, 2, 1]);
+    expect(w.takeEvents().filter((e) => e.type === 'run').map((e) => [e.snake, e.end])).toEqual([[b, 'crash'], [a, 'done']]);
+  });
+
+  it('метод дорабатывает со старым числом головы, в тело едет потраченная клетка', () => {
+    const { w, a, b } = flank([40, 1, 35], [50, 20, 12], 2, { cpu: 30 });
+    const id = a.ids[0];
+    w.press(a, insertion);
+    until(w, () => b.body.length < 3);
+    until(w, () => !a.run, 200);
+    // для метода это 40, 35, 1, на деле от сорока осталось 28
+    expect(a.body).toEqual([28, 35, 1]);
+    expect(a.ids[0]).toBe(id);
+  });
+
+  it('ничья о равную клетку роняет метод: голова сгорела, клеток стало меньше', () => {
+    const { w, a, b } = flank([12, 33, 5, 9], [50, 20, 12, 7], 2, { cpu: 30 });
+    w.press(a, insertion);
+    until(w, () => b.body.length < 4);
+    expect(a.run).toBe(null);
+    expect(a.body[0]).toBe(33);
+    expect(w.takeEvents()).toContainEqual(expect.objectContaining({ type: 'run', snake: a, end: 'crash' }));
+  });
+
+  it('потраченная голова, выброшенная методом, падает едой по настоящему числу', () => {
+    const { w, a, b } = flank([40, 1, 2], [50, 20, 12], 2, { cpu: 30 });
+    let bitten = false;
+    w.press(a, method(function* (c) {
+      while (!bitten) yield [1, 0];
+      c.swap(0, 2);
+      c.pop();
+    }));
+    until(w, () => b.body.length < 3);
+    expect(present(w)).toBe(50 + 20 + 28 + 1 + 2);
+    bitten = true;
+    until(w, () => !a.run);
+    expect(present(w)).toBe(50 + 20 + 28 + 1 + 2);
+    expect([...a.body, ...a.pending, ...foodValues(w)].sort((x, y) => x - y)).toEqual([1, 2, 28]);
+  });
+
+  it('со склейкой свой укус роняет метод, иначе старые числа сложились бы', () => {
+    const { w, a, b } = flank([40, 1, 2], [50, 20, 12, 7, 8], 2, { cpu: 30, merge: true });
+    w.press(a, insertion);
     until(w, () => b.body.length < 5);
-    expect([a.run, b.run]).toEqual([null, null]);
-    expect(w.takeEvents().filter((e) => e.type === 'run' && e.end === 'crash').length).toBe(2);
+    expect(a.run).toBe(null);
+  });
+
+  it('в какой бы миг ты ни укусил, учебная сортировка доходит до конца и клетки не теряются', async () => {
+    const cell = fc.integer({ min: 1, max: 99 });
+    const bodyAndBite = fc.tuple(fc.integer({ min: 2, max: 99 }), fc.array(cell, { minLength: 1, maxLength: 9 }), fc.nat())
+      .map(([head, tail, n]) => ({ start: [head, ...tail], bite: 1 + (n % (head - 1)) }));
+    await fc.assert(fc.property(bodyAndBite, fc.integer({ min: 30, max: 6000 }), fc.boolean(), ({ start, bite }, cpu, shift) => {
+      // вплотную за хвостом: укус на первом же шаге, до головы жертвы не достать
+      const w = quiet({ cpu, arena: 1e6 }), b = put(w, 0, 0, 0, [99, bite]);
+      const a = put(w, b.px[1] - (radius(start[0]) + radius(bite)) * TOUCH + 1, 0, 0, start);
+      const was = new Map(a.ids.map((id, i) => [id, start[i]]));
+      w.press(a, shift ? shifting : insertion);
+      w.step();
+      expect(b.body).toEqual([99]);
+      w.snakes = [a];
+      until(w, () => !a.run, 3000);
+      expect(w.takeEvents().flatMap((e) => (e.type === 'run' && e.snake === a ? [e.end] : []))).toEqual(['done']);
+      // для метода порядок по убыванию, а на деле ровно одна клетка потратила укус
+      const seen = a.ids.map((id) => was.get(id)!);
+      expect(seen).toEqual(start.slice().sort((x, y) => y - x));
+      expect(a.body.map((v, i) => seen[i] - v).filter((d) => d)).toEqual([bite]);
+    }), { numRuns: 300 });
   });
 
   it('исключение можно поймать, и в копии снова настоящее тело', () => {

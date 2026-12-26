@@ -3,7 +3,7 @@ import { makeRng } from '@slice/core';
 import { parseArgs, percent } from './cli.ts';
 import { Pool } from './pool.ts';
 import { byStrength, evaluate, inCharacter, mutate } from './search.ts';
-import { TACTICS, TACTIC_NAMES, type Tactic, type TacticName } from './tactics.ts';
+import { CHARACTER, TACTICS, TACTIC_NAMES, type Tactic, type TacticName } from './tactics.ts';
 
 // Усиливает пять тактик по очереди, не меняя их характера: каждая ищет лучший ответ на остальных.
 // Слабый бот ничего не говорит о балансе, поэтому перед замером правил тактики надо докрутить.
@@ -22,7 +22,7 @@ for (let r = 1; r <= options.rounds; r++) {
     const now = field[name];
     const tries = Array.from({ length: 13 }, () => mutate(now, rng, merge));
     if (r === 1) tries.push(...extra); else tries.push(...TACTIC_NAMES.filter((n) => n !== name).map((n) => field[n]));
-    const fresh = await evaluate(pool, tries.map((t) => inCharacter(t, name)), 8, seed, rules, field);
+    const fresh = await evaluate(pool, tries.map((t) => inCharacter(t, CHARACTER[name])), 8, seed, rules, field);
     const top = fresh.sort(byStrength).slice(0, 4).map((s) => s.tactic);
     const best = (await evaluate(pool, [now, ...top], 30, seed + 500, rules, field)).sort(byStrength)[0];
     found[name] = best.tactic;

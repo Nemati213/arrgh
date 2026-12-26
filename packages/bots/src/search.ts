@@ -2,7 +2,7 @@ import type { Rng, Rules } from '@slice/core';
 import type { MatchSetup } from './match.ts';
 import { LIBRARY, type MethodName } from './methods.ts';
 import type { Pool } from './pool.ts';
-import { CHARACTER, TACTICS, TACTIC_NAMES, type Tactic, type TacticName } from './tactics.ts';
+import { TACTICS, TACTIC_NAMES, type Character, type Tactic, type TacticName } from './tactics.ts';
 
 /** Границы, в которых взломщик крутит каждое число тактики. */
 const RANGE: Record<{ [K in keyof Tactic]: Tactic[K] extends number ? K : never }[keyof Tactic], [number, number]> = {
@@ -41,9 +41,9 @@ export function mutate(t: Tactic, rng: Rng, merge: boolean): Tactic {
 }
 
 /** Вернуть тактику в границы её характера. */
-export function inCharacter(t: Tactic, name: TacticName): Tactic {
+export function inCharacter(t: Tactic, character: Character): Tactic {
   const out: Record<string, unknown> = { ...t };
-  for (const [key, limit] of Object.entries(CHARACTER[name])) {
+  for (const [key, limit] of Object.entries(character)) {
     const now = out[key];
     if (typeof now === 'number') out[key] = Math.min(limit[1] as number, Math.max(limit[0] as number, now));
     else if (!(limit as unknown[]).includes(now)) out[key] = limit[0];
@@ -57,6 +57,8 @@ export interface Score {
   first: number;
   /** Средняя доля от суммы первого: шумит меньше, чем победы, по ней отбираем. */
   strength: number;
+  /** Средняя клетка в голове. */
+  head: number;
 }
 
 /** Каждый кандидат играет один против семерых из field. Бои у всех кандидатов одинаковые. */
@@ -71,13 +73,14 @@ export async function evaluate(
   }
   const results = await pool.run(setups);
   return tactics.map((tactic, i) => {
-    let first = 0, strength = 0;
+    let first = 0, strength = 0, head = 0;
     for (let m = 0; m < matches; m++) {
       const r = results[i * matches + m];
       if (r.winner === m % 8) first++;
       strength += r.sums[m % 8] / Math.max(1, ...r.sums);
+      head += r.heads[m % 8];
     }
-    return { tactic, first: first / matches, strength: strength / matches };
+    return { tactic, first: first / matches, strength: strength / matches, head: head / matches };
   });
 }
 

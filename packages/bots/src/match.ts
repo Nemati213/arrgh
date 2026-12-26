@@ -17,6 +17,8 @@ export interface Life {
   led: number;
   /** false, если дожила до конца замера. */
   died: boolean;
+  /** Сумма в возрасте GROWTH_AT, пока жива. */
+  weights: number[];
 }
 
 export interface MatchResult {
@@ -24,11 +26,18 @@ export interface MatchResult {
   winner: number;
   sums: number[];
   lengths: number[];
+  /** Какая клетка у каждого места в среднем была в голове. */
+  heads: number[];
   lives: Life[];
   deaths: Record<string, number>;
   runs: Record<string, number>;
   bites: number;
+  /** Средняя сумма живой змеи на отметках GROWTH_AT. */
+  growth: number[];
 }
+
+/** На каких секундах боя и жизни смотрим, сколько весит змея. */
+export const GROWTH_AT = [10, 30, 60, 120, 180, 240, 300];
 
 /** Через сколько секунд бот начинает новую жизнь. */
 const REBIRTH = 2;
@@ -37,9 +46,10 @@ export function runMatch({ rules, seed, seconds, seats }: MatchSetup): MatchResu
   const world = new World(rules, seed);
   const rng = makeRng(seed ^ 0x5bd1e995);
   const seatOf = new Map<Snake, number>();
-  const led = new Float64Array(seats.length);
+  const led = new Float64Array(seats.length), headSum = new Float64Array(seats.length), headCount = new Float64Array(seats.length);
   seats.forEach((t, i) => seatOf.set(world.add(String(i), buttonsOf(t)), i));
-  const out: MatchResult = { winner: -1, sums: [], lengths: [], lives: [], deaths: {}, runs: {}, bites: 0 };
+  const out: MatchResult = { winner: -1, sums: [], lengths: [], heads: [], lives: [], deaths: {}, runs: {}, bites: 0, growth: [] };
+  const weights: number[][] = seats.map(() => []);
   const count = (o: Record<string, number>, k: string): void => { o[k] = (o[k] ?? 0) + 1; };
 
   for (const s of world.snakes) world.spawn(s);
@@ -57,21 +67,35 @@ export function runMatch({ rules, seed, seconds, seats }: MatchSetup): MatchResu
       else {
         const seat = seatOf.get(e.snake)!;
         count(out.deaths, e.death.why);
-        out.lives.push({ seat, life: e.life, led: led[seat], died: true });
+        out.lives.push({ seat, life: e.life, led: led[seat], died: true, weights: weights[seat] });
         led[seat] = 0;
+        weights[seat] = [];
       }
     }
     if (k % 15 === 0) {
       let top: Snake | null = null, topSum = 0;
       for (const s of world.snakes) if (s.alive && s.sum > topSum) [top, topSum] = [s, s.sum];
       if (top) led[seatOf.get(top)!] += 15 * DT;
+      for (const s of world.snakes) if (s.alive) {
+        headSum[seatOf.get(s)!] += s.body[0];
+        headCount[seatOf.get(s)!]++;
+      }
+    }
+    for (const s of world.snakes) {
+      const known = weights[seatOf.get(s)!];
+      if (s.alive && world.time - s.bornAt >= GROWTH_AT[known.length] - DT / 2) known.push(s.sum);
+    }
+    if (GROWTH_AT.some((t) => k + 1 === Math.round(t / DT))) {
+      const live = world.snakes.filter((s) => s.alive);
+      out.growth.push(live.reduce((n, s) => n + s.sum, 0) / Math.max(1, live.length));
     }
   }
   for (const s of world.snakes) {
     const seat = seatOf.get(s)!;
-    if (s.alive) out.lives.push({ seat, life: world.time - s.bornAt, led: led[seat], died: false });
+    if (s.alive) out.lives.push({ seat, life: world.time - s.bornAt, led: led[seat], died: false, weights: weights[seat] });
     out.sums[seat] = s.alive ? s.sum : 0;
     out.lengths[seat] = s.alive ? s.body.length : 0;
+    out.heads[seat] = headSum[seat] / Math.max(1, headCount[seat]);
   }
   const first = world.ranking()[0];
   if (first) out.winner = seatOf.get(first)!;

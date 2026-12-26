@@ -35,11 +35,12 @@ export interface Tactic {
 
 /** Настроены через npm run tune под нынешние правила. Меняются правила, тактики надо настроить заново. */
 export const TACTICS = {
-  охотник: { food: 1, taste: 1.42, minFood: 13.65, bite: 2.5, from: 0.28, thrift: 0.92, duel: 1, fear: 364.19, care: 1.29, maxLength: 999, dropBelow: 13.29, hunt: 'insertion', calm: 'quick', flee: 'reload' },
-  сборщик: { food: 2, taste: 1.42, minFood: 15.04, bite: 0.3, from: 0.54, thrift: 3.41, duel: 0, fear: 363.4, care: 2.22, maxLength: 999, dropBelow: 19.74, hunt: 'quick', calm: 'quick', flee: 'insertion' },
-  черепаха: { food: 1, taste: 1.42, minFood: 30, bite: 1, from: 0.28, thrift: 0.92, duel: 1, fear: 364.19, care: 1.29, maxLength: 999, dropBelow: 13.29, hunt: 'insertion', calm: 'quick', flee: 'reload' },
-  сортировщик: { food: 2, taste: 1.5, minFood: 30, bite: 0.18, from: 0, thrift: 0.92, duel: 0, fear: 280.48, care: 0, maxLength: 102.62, dropBelow: 0, hunt: 'insertion', calm: 'quick', flee: null },
-  хвостоед: { food: 1, taste: 1.42, minFood: 13.65, bite: 2.5, from: 0.66, thrift: 0.92, duel: 1, fear: 364.19, care: 1.29, maxLength: 999, dropBelow: 13.29, hunt: 'insertion', calm: 'quick', flee: 'reload' },
+  охотник: { food: 1, taste: 1.42, minFood: 30, bite: 2.5, from: 0.3, thrift: 0.92, duel: 1, fear: 248.9, care: 1.49, maxLength: 999, dropBelow: 14.06, hunt: 'insertion', calm: 'light', flee: 'quick' },
+  сборщик: { food: 2, taste: 1.5, minFood: 7.66, bite: 0.3, from: 0.3, thrift: 0.06, duel: 0, fear: 325.97, care: 0.09, maxLength: 999, dropBelow: 25.1, hunt: 'light', calm: 'quick', flee: 'reload' },
+  черепаха: { food: 2, taste: 1.42, minFood: 30, bite: 1, from: 0.78, thrift: 0.92, duel: 0, fear: 248.9, care: 1.49, maxLength: 999, dropBelow: 14.06, hunt: 'insertion', calm: 'light', flee: 'quick' },
+  сортировщик: { food: 3.1, taste: 1.15, minFood: 12.25, bite: 0.3, from: 0.3, thrift: 0.06, duel: 0, fear: 400, care: 3.6, maxLength: 97.56, dropBelow: 3.87, hunt: 'insertion', calm: 'insertion', flee: 'insertion' },
+  хвостоед: { food: 1, taste: 1.5, minFood: 12.25, bite: 2.5, from: 0.66, thrift: 0.06, duel: 1, fear: 400, care: 3.6, maxLength: 999, dropBelow: 33.26, hunt: null, calm: 'quick', flee: 'reload' },
+  шустрый: { food: 2, taste: 1.5, minFood: 7.66, bite: 0.3, from: 0.3, thrift: 0.06, duel: 0, fear: 325.97, care: 0.09, maxLength: 999, dropBelow: 25.1, hunt: 'light', calm: 'light', flee: 'light' },
 } satisfies Record<string, Tactic>;
 export type TacticName = keyof typeof TACTICS;
 
@@ -47,11 +48,15 @@ export type TacticName = keyof typeof TACTICS;
  * Характер тактики: что при настройке менять нельзя, иначе охотник превратится в сборщика.
  * У чисел это границы, у методов список разрешённых.
  */
-export const CHARACTER: Record<TacticName, { [K in keyof Tactic]?: Tactic[K] extends number ? [number, number] : (MethodName | null)[] }> = {
+export type Character = { [K in keyof Tactic]?: Tactic[K] extends number ? [number, number] : (MethodName | null)[] };
+/** Мелкое вперёд: ползает и собирает с самой мелкой клеткой в голове, крупную достаёт только для охоты. */
+export const LIGHT: Character = { calm: ['light'], flee: ['light', null] };
+export const CHARACTER: Record<TacticName, Character> = {
   охотник: { bite: [2.5, 4], food: [0, 1], duel: [1, 3], from: [0, 0.3] },
   сборщик: { bite: [0, 0.3], duel: [0, 0], food: [2, 4] },
   черепаха: { minFood: [30, 60], bite: [0, 1] },
   сортировщик: { calm: ['insertion', 'quick'], hunt: ['insertion', 'quick'], flee: ['insertion', 'quick', null] },
   хвостоед: { from: [0.66, 0.9], bite: [2, 4] },
+  шустрый: LIGHT,
 };
 export const TACTIC_NAMES = Object.keys(TACTICS) as TacticName[];

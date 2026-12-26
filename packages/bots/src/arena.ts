@@ -1,6 +1,7 @@
 import { margin, parseArgs, percent } from './cli.ts';
+import { GROWTH_AT } from './match.ts';
 import { Pool } from './pool.ts';
-import { mixedMatches, report } from './report.ts';
+import { ELDER_MARKS, mixedMatches, report } from './report.ts';
 
 // npm run arena -- --matches 500 [--seed 1] [--seconds 300] [--set speed=200,merge=true]
 const { options, rules } = parseArgs(process.argv.slice(2), { matches: 200, seed: 1, seconds: 300 });
@@ -18,5 +19,7 @@ for (const [name, p] of Object.entries(r.first).sort((a, b) => b[1] - a[1])) {
 }
 console.log(`\nЛидер живёт ${r.leaderLife.toFixed(0)} с (смертей лидеров ${r.leaderDeaths}), любая змея ${r.meanLife.toFixed(0)} с`);
 console.log(`Сумма первого ${r.topSum.toFixed(0)}, длина ${r.topLength.toFixed(0)}, укусов за бой ${r.bites.toFixed(0)}`);
+console.log('Средняя сумма по времени боя: ' + r.growth.map((v, i) => `${GROWTH_AT[i]} с ${v.toFixed(0)}`).join(', '));
+console.log(`Прожившие 3 минуты (${r.elders}) весили в возрасте: ` + r.path.map((v, i) => `${ELDER_MARKS[i]} с ${v.toFixed(0)}`).join(', '));
 console.log('Смерти: ' + Object.keys(r.deaths).map((k) => `${k} ${share(r.deaths, k)}`).join(', '));
 console.log('Методы: ' + Object.entries(r.runs).sort().map(([k, n]) => `${k} ${(n / r.matches).toFixed(0)}`).join(', '));

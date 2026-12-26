@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RULES, World, compareBodies, speedOf, sumOf } from '../src/index.ts';
+import { DT, RULES, World, compareBodies, foodValue, radius, reachOf, speedOf, sumOf, turnOf } from '../src/index.ts';
 import { flank, foodValues, present, put, quiet, steps, until } from './helpers.ts';
 
 describe('тело и скорость', () => {
@@ -13,6 +13,35 @@ describe('тело и скорость', () => {
     expect(speedOf(10, RULES)).toBe(RULES.speed);
     expect(speedOf(50, RULES)).toBeLessThan(speedOf(30, RULES));
     expect(speedOf(99, RULES)).toBeCloseTo(RULES.speed * RULES.slowAt99);
+  });
+
+  it('поворот: полный у мелкой головы, меньше у крупной', () => {
+    const rules = { ...RULES, turnAt99: 0.5 };
+    expect(turnOf(10, rules)).toBe(RULES.turn);
+    expect(turnOf(50, rules)).toBeLessThan(turnOf(30, rules));
+    expect(turnOf(99, rules)).toBeCloseTo(RULES.turn / 2);
+    const turned = [5, 99].map((head) => {
+      const w = quiet({ turnAt99: 0.5 }), s = put(w, 0, 0, 0, [head]);
+      w.control(s, { dir: 3, button: 0 });
+      steps(w, 5);
+      return s.dir;
+    });
+    expect(turned[0]).toBeCloseTo(RULES.turn * DT * 5);
+    expect(turned[1]).toBeCloseTo((RULES.turn * DT * 5) / 2);
+  });
+
+  it('мелкая голова подбирает еду издалека, крупная только вплотную', () => {
+    const rules = { ...RULES, pull: 60, pullEnd: 21 };
+    expect(reachOf(1, rules)).toBeCloseTo(radius(1) + 14 + 60);
+    expect(reachOf(11, rules)).toBeCloseTo(radius(11) + 14 + 30);
+    for (const v of [21, 50, 99]) expect(reachOf(v, rules)).toBeCloseTo(radius(v) + 14);
+    const eaten = [5, 99].map((head) => {
+      const w = quiet({ pull: 60, pullEnd: 21 }), s = put(w, 0, 0, 0, [head]);
+      w.putFood(0, 70, 1);
+      w.step();
+      return s.body.length;
+    });
+    expect(eaten).toEqual([2, 1]);
   });
 
   it('тела сравниваются как списки в Python', () => {
@@ -180,6 +209,22 @@ describe('еда', () => {
     expect(left).toBeLessThan(120);
     expect(w.food.length).toBe(200);
     expect(w.came - w.burned).toBe(present(w));
+  });
+
+  it('новая еда: много разной мелочи и редкая крупная, всё от 1 до 99', () => {
+    const rules = { ...RULES, foodMean: 6, foodBig: 0.1 }, n = 20000;
+    const all = Array.from({ length: n }, (_, i) => foodValue((i + 0.5) / n, rules));
+    const big = all.slice(0, n / 10), small = all.slice(n / 10);
+    expect([Math.min(...big), Math.max(...big)]).toEqual([30, 99]);
+    expect(sumOf(small) / small.length).toBeCloseTo(6, 1);
+    const count = (v: number): number => small.filter((x) => x === v).length;
+    for (let v = 1; v < 20; v++) expect(count(v)).toBeGreaterThan(count(v + 1));
+    expect(count(1) / small.length).toBeCloseTo(1 / 6, 2);
+    // самые края того, что выдаёт генератор случайных чисел
+    for (const u of [0, 1 - 2 ** -32]) for (const foodBig of [0, 0.1]) {
+      const v = foodValue(u, { ...rules, foodBig });
+      expect(Number.isInteger(v) && v >= 1 && v <= 99).toBe(true);
+    }
   });
 
   it('поле держит заданное количество еды', () => {

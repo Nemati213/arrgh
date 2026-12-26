@@ -46,10 +46,10 @@ describe('тактики', () => {
   it('сами не выходят за свой характер, и настройка их не выводит', () => {
     const rng = makeRng(4);
     for (const name of TACTIC_NAMES) {
-      expect(inCharacter(TACTICS[name], name), name).toEqual(TACTICS[name]);
+      expect(inCharacter(TACTICS[name], CHARACTER[name]), name).toEqual(TACTICS[name]);
       for (let k = 0; k < 100; k++) {
-        const t = inCharacter(mutate(TACTICS[name], rng, false), name);
-        expect(inCharacter(t, name)).toEqual(t);
+        const t = inCharacter(mutate(TACTICS[name], rng, false), CHARACTER[name]);
+        expect(inCharacter(t, CHARACTER[name])).toEqual(t);
         expect(Object.keys(t).sort()).toEqual(Object.keys(TACTICS[name]).sort());
       }
     }
@@ -67,16 +67,40 @@ describe('тактики', () => {
   });
 });
 
+describe('мозг бота под новые правила', () => {
+  it('у самого края с тяжёлой головой успевает повернуть внутрь', () => {
+    const w = new World({ food: 0, arena: 800 }, 1), s = w.add('бот', buttonsOf(TACTICS.сборщик));
+    w.place(s, 770, 0, Math.PI / 2, [90, 5, 5]);
+    for (let k = 0; k < 200; k++) {
+      if (k % 6 === 0) w.control(s, think(w, s, TACTICS.сборщик, w.rng));
+      w.step();
+    }
+    expect(s.alive).toBe(true);
+  });
+
+  it('с мелкой головой видит добычу, которую возьмёт после reload, и жмёт reload', () => {
+    const t = { ...TACTICS.охотник, hunt: 'reload', calm: 'light', flee: 'light' } as const;
+    const press = (body: number[]): string | undefined => {
+      const w = new World({ food: 0, arena: 5000 }, 1), s = w.add('бот', buttonsOf(t)), prey = w.add('добыча');
+      w.place(prey, 100, 200, 0, [60, 30, 30, 30, 30, 30, 30, 30]);
+      w.place(s, -200, 0, 0, body);
+      return s.buttons[think(w, s, t, w.rng).button - 1]?.name;
+    };
+    expect(press([3, 80, 5])).toBe('reload');
+    expect(press([3, 20, 5])).toBe(undefined);
+  });
+});
+
 describe('бои', () => {
   it('рассадка честная: восемь мест, у всех тактик поровну', () => {
-    const { names } = mixedMatches(50, 1, 300, {});
+    const { names } = mixedMatches(48, 1, 300, {});
     const seats = new Map<string, number>();
     for (const n of names) {
       expect(n.length).toBe(8);
       expect(new Set(n).size).toBe(TACTIC_NAMES.length);
       for (const x of n) seats.set(x, (seats.get(x) ?? 0) + 1);
     }
-    expect([...seats.values()]).toEqual(TACTIC_NAMES.map(() => 80));
+    expect([...seats.values()]).toEqual(TACTIC_NAMES.map(() => (48 * 8) / TACTIC_NAMES.length));
   });
 
   it('одно зерно даёт один и тот же бой, а жизни складываются во всё время', () => {

@@ -53,7 +53,7 @@ describe('случайные проверки', () => {
 
   it('сумма на поле сходится с тем, что пришло и сгорело', async () => {
     await fc.assert(fc.property(fc.integer(), (seed) => {
-      const w = new World({ food: 150, arena: 500, merge: true }, seed);
+      const w = new World({ food: 150, arena: 500, merge: seed % 2 === 0 }, seed);
       const all = Array.from({ length: 8 }, (_, i) => w.add(String(i)));
       for (let t = 0; t < 400; t++) {
         for (const s of all) {

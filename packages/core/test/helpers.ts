@@ -1,7 +1,7 @@
 import { expect } from 'vitest';
 import { DT, TOUCH, World, radius, speedOf, sumOf, type Method, type Op, type Rules, type Snake, type WorkingCopy } from '../src/index.ts';
 
-export const quiet = (rules: Partial<Rules> = {}, seed = 5): World => new World({ food: 0, foodLife: Infinity, ...rules }, seed);
+export const quiet = (rules: Partial<Rules> = {}, seed = 5): World => new World({ food: 0, foodLife: Infinity, pull: 0, ...rules }, seed);
 
 export function put(w: World, x: number, y: number, dir: number, body: number[], name = 'змея'): Snake {
   const s = w.add(name);
