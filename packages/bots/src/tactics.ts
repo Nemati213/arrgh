@@ -23,6 +23,12 @@ export interface Tactic {
   fear: number;
   /** С каким запасом обходить опасные клетки. */
   care: number;
+  /** Рывком удирать от сильной головы, которая ползёт на тебя, если она ближе этого. */
+  escape: number;
+  /** Рывком догонять добычу, если до места встречи с ней меньше этого. */
+  chase: number;
+  /** Рывком бросаться к еде не мельче этого, больше 99 значит никогда. */
+  treat: number;
   /** Что жать, когда рядом добыча, когда спокойно и когда опасно. */
   hunt: MethodName | null;
   calm: MethodName | null;
@@ -35,12 +41,12 @@ export interface Tactic {
 
 /** Настроены через npm run tune под нынешние правила. Меняются правила, тактики надо настроить заново. */
 export const TACTICS = {
-  охотник: { food: 1, taste: 1.5, minFood: 2.45, bite: 2.5, from: 0.3, thrift: 0.06, duel: 1, fear: 269.4, care: 8.21, maxLength: 999, dropBelow: 25.1, hunt: 'reverse', calm: 'light', flee: 'reload' },
-  сборщик: { food: 2, taste: 1.5, minFood: 2.45, bite: 0.23, from: 0.39, thrift: 0.06, duel: 0, fear: 269.4, care: 8.21, maxLength: 999, dropBelow: 25.1, hunt: 'reverse', calm: 'light', flee: 'reload' },
-  черепаха: { food: 2, taste: 1.42, minFood: 30, bite: 1, from: 0.78, thrift: 0.92, duel: 0, fear: 248.9, care: 2.62, maxLength: 999, dropBelow: 14.06, hunt: 'insertion', calm: 'light', flee: 'quick' },
-  сортировщик: { food: 2.54, taste: 1.06, minFood: 30, bite: 1.32, from: 0.78, thrift: 0.18, duel: 0, fear: 248.9, care: 1.49, maxLength: 999, dropBelow: 14.06, hunt: 'insertion', calm: 'insertion', flee: 'quick' },
-  хвостоед: { food: 2, taste: 1.42, minFood: 30, bite: 2, from: 0.78, thrift: 0.92, duel: 0, fear: 248.9, care: 2.62, maxLength: 999, dropBelow: 14.06, hunt: 'insertion', calm: 'light', flee: 'quick' },
-  шустрый: { food: 1.31, taste: 1.5, minFood: 2.05, bite: 0.23, from: 0.1, thrift: 0.06, duel: 0, fear: 325.97, care: 8.87, maxLength: 999, dropBelow: 25.1, hunt: 'reverse', calm: 'light', flee: null },
+  охотник: { food: 1, taste: 1.5, minFood: 30, bite: 2.5, from: 0.3, thrift: 0.85, duel: 1.75, fear: 248.9, care: 15.19, escape: 165.83, chase: 250, treat: 118.91, maxLength: 999, dropBelow: 24.15, hunt: 'insertion', calm: 'light', flee: 'quick' },
+  сборщик: { food: 2, taste: 1.29, minFood: 14.49, bite: 0, from: 0.4, thrift: 0, duel: 0, fear: 269.4, care: 8.21, escape: 200, chase: 189.7, treat: 100, maxLength: 999, dropBelow: 28.3, hunt: 'insertion', calm: 'light', flee: 'reload' },
+  черепаха: { food: 2, taste: 1.16, minFood: 30, bite: 0.23, from: 0.65, thrift: 0.06, duel: 0, fear: 269.4, care: 8.21, escape: 200, chase: 250, treat: 100, maxLength: 999, dropBelow: 25.1, hunt: null, calm: 'light', flee: 'reload' },
+  сортировщик: { food: 2, taste: 1.36, minFood: 14.49, bite: 0, from: 0.79, thrift: 0.06, duel: 0.41, fear: 269.4, care: 16.11, escape: 200, chase: 369.87, treat: 100, maxLength: 999, dropBelow: 37.12, hunt: 'insertion', calm: 'insertion', flee: 'insertion' },
+  хвостоед: { food: 2, taste: 1.16, minFood: 30, bite: 2, from: 0.66, thrift: 0.06, duel: 0, fear: 269.4, care: 8.21, escape: 200, chase: 250, treat: 100, maxLength: 999, dropBelow: 25.1, hunt: null, calm: 'light', flee: 'reload' },
+  шустрый: { food: 0.47, taste: 1.5, minFood: 10.72, bite: 1.11, from: 0.09, thrift: 0.06, duel: 0, fear: 325.97, care: 11.2, escape: 308.92, chase: 355.43, treat: 100, maxLength: 999, dropBelow: 14.1, hunt: null, calm: 'light', flee: null },
 } satisfies Record<string, Tactic>;
 export type TacticName = keyof typeof TACTICS;
 
@@ -52,7 +58,7 @@ export type Character = { [K in keyof Tactic]?: Tactic[K] extends number ? [numb
 /** Мелкое вперёд: ползает и собирает с самой мелкой клеткой в голове, крупную достаёт только для охоты. */
 export const LIGHT: Character = { calm: ['light'], flee: ['light', null] };
 export const CHARACTER: Record<TacticName, Character> = {
-  охотник: { bite: [2.5, 4], food: [0, 1], duel: [1, 3], from: [0, 0.3] },
+  охотник: { bite: [2.5, 4], food: [0, 1], duel: [1, 3], from: [0, 0.3], chase: [200, 600] },
   сборщик: { bite: [0, 0.3], duel: [0, 0], food: [2, 4] },
   черепаха: { minFood: [30, 60], bite: [0, 1] },
   сортировщик: { calm: ['insertion', 'quick'], hunt: ['insertion', 'quick'], flee: ['insertion', 'quick', null] },

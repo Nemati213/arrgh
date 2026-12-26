@@ -1,6 +1,6 @@
 import { TACTICS, TACTIC_NAMES, buttonsOf, drive, type Tactic } from '@slice/bots';
 import {
-  DT, STARTER, WorkingCopy, World, angleDiff, compareBodies, makeRng, speedOf, sumOf, turnOf,
+  DT, RULES, STARTER, WorkingCopy, World, angleDiff, compareBodies, makeRng, speedOf, sumOf, turnOf,
   type Death, type GameEvent, type Input, type Method, type Op, type Rng, type Rules, type RunEnd, type Snake,
 } from '@slice/core';
 import { python } from '@slice/lang';
@@ -135,6 +135,12 @@ export class Game {
   }
 }
 
+/** Правила из адреса страницы. Незнакомые имена, не числа и всё, что не больше нуля, пропускаются. */
+export function rulesFrom(query: URLSearchParams): Partial<Rules> {
+  const known = Object.entries(RULES).filter(([, v]) => typeof v === 'number').map(([k]) => k);
+  return Object.fromEntries([...query].map(([k, v]) => [k, Number(v)] as const).filter(([k, v]) => known.includes(k) && v > 0 && Number.isFinite(v)));
+}
+
 /** Чужая голова за краем экрана. x и y считаются от головы игрока. */
 export interface Beyond {
   snake: Snake;
@@ -171,7 +177,7 @@ export function ticksOf(method: Method, body: readonly number[], max = 100_000):
 
 /** Где голова окажется на каждом из ближайших шагов, если рулить в сторону want. По этой дуге видно, как тяжело поворачивать. */
 export function pathAhead(s: Snake, want: number, rules: Rules, seconds: number): { x: number; y: number }[] {
-  const max = turnOf(s.body[0], rules) * DT, hop = speedOf(s.body[0], rules) * DT;
+  const max = turnOf(s.body[0], rules) * DT, hop = speedOf(s.body[0], rules, s.dashing) * DT;
   const out: { x: number; y: number }[] = [];
   let { x, y, dir } = s;
   for (let k = Math.round(seconds / DT); k > 0; k--) {

@@ -3,7 +3,7 @@ import { TAU, angleDiff, makeRng, nearestOnPath, type Rng } from './math.ts';
 import { MethodError, STARTER, type Method, type Op } from './methods.ts';
 import { DT, EXTRA_FOOD, MAX_CELL, RULES, TOUCH, compareBodies, foodValue, gap, radius, reachOf, speedOf, sumOf, turnOf, type Rules } from './rules.ts';
 
-/** Летит в метод игрока, когда от удара пропали клетки: откусили тебя или голова сгорела о равную. */
+/** Летит в метод игрока, когда под ним пропали клетки: откусили тебя, голова сгорела о равную или ты пошёл на рывок. */
 export class ConcurrentModificationException extends Error {
   override name = 'ConcurrentModificationException';
 }
@@ -15,8 +15,8 @@ const SIDE = 30;
 /** Расстояние между точками следа. При самом крутом повороте срезает меньше точки поля. */
 const TRAIL = 14;
 
-/** Управление одинаковое у мыши, бота и игрока по сети: куда ползти и какая кнопка нажата (0 это никакая). */
-export interface Input { dir: number; button: number }
+/** Управление одинаковое у мыши, бота и игрока по сети: куда ползти, какая кнопка нажата (0 это никакая) и держат ли рывок. */
+export interface Input { dir: number; button: number; dash?: boolean }
 
 export type RunEnd = 'done' | 'stopped' | 'crash' | 'error';
 
@@ -44,6 +44,8 @@ export type GameEvent =
   /** Еда уже снята с поля. Крошечная голова хватает её издалека. */
   | { type: 'eat'; snake: Snake; food: Food }
   | { type: 'bite'; by: Snake; victim: Snake; at: number; lost: number }
+  /** Рывок съел клетку с хвоста, она лежала в точке x, y. */
+  | { type: 'burn'; snake: Snake; v: number; x: number; y: number }
   | { type: 'death'; snake: Snake; death: Death; body: number[]; life: number }
   /** line: где метод остановился. error: что сломалось, если end это error. */
   | { type: 'run'; snake: Snake; method: Method; end: RunEnd; ticks: number; line: number; error?: Error };
@@ -67,6 +69,11 @@ export class Snake {
   y0 = 0;
   dir = 0;
   want = 0;
+  /** Просят ли рывок и идёт ли он на самом деле: одной голове гореть нечем. */
+  wantDash = false;
+  dashing = false;
+  /** На сколько шагов рывка ещё хватит последней съеденной клетки. Отпустил раньше, остаток ждёт следующего рывка. */
+  fuel = 0;
   /** Сколько голова проползла всего и след, по которому за ней идёт тело. */
   dist = 0;
   trailX: number[] = [];
@@ -93,6 +100,11 @@ export class Snake {
   }
 
   get sum(): number { return sumOf(this.body); }
+
+  /** На сколько секунд рывка хватит хвоста, если сжечь всё до головы. */
+  dashLeft(rules: Rules): number {
+    return Math.max(0, this.fuel * DT + (this.sum - this.body[0]) / rules.dashBurn);
+  }
 }
 
 /**
@@ -160,6 +172,8 @@ export class World {
     s.x = s.x0 = x;
     s.y = s.y0 = y;
     s.dir = s.want = dir;
+    s.wantDash = s.dashing = false;
+    s.fuel = 0;
     s.bornAt = this.time;
     s.bounceUntil = 0;
     s.safeFrom.clear();
@@ -266,6 +280,7 @@ export class World {
   control(s: Snake, input: Input): void {
     if (!s.alive) return;
     if (Number.isFinite(input.dir)) s.want = input.dir;
+    s.wantDash = !!input.dash;
     const method = s.buttons[input.button - 1];
     if (method) this.press(s, method);
   }
@@ -360,6 +375,13 @@ export class World {
     this.events.push({ type: 'run', snake: s, method: run.method, end, ticks: run.ticks, line, ...(error && { error }) });
   }
 
+  /** Клетки под методом изменились. Он может поймать исключение и продолжить уже с настоящим телом. */
+  private interrupt(s: Snake, run: Run): void {
+    run.copy.reset(s.body);
+    run.seen = s.body.slice();
+    this.advance(s, run, new ConcurrentModificationException());
+  }
+
   private grow(s: Snake, v: number): void {
     s.body.push(v);
     s.ids.push(this.nextCell++);
@@ -378,6 +400,24 @@ export class World {
   }
 
   // ------------------------------------------------------------ движение
+
+  /** Рывок ест хвост по целой клетке, голову не трогает. Пока он идёт, метод работать не может. */
+  private rush(s: Snake): void {
+    let ate = false;
+    while (s.wantDash && s.fuel <= 0 && s.body.length > 1) {
+      const last = s.body.length - 1, v = s.body.pop()!;
+      s.ids.pop();
+      s.fuel += v / this.rules.dashBurn / DT;
+      this.burned += v;
+      this.events.push({ type: 'burn', snake: s, v, x: s.px[last], y: s.py[last] });
+      ate = true;
+    }
+    if (ate) this.layout(s);
+    s.dashing = s.wantDash && s.fuel > 0;
+    if (!s.dashing) return;
+    s.fuel--;
+    if (s.run) this.interrupt(s, s.run);
+  }
 
   /** Точка следа на расстоянии behind за головой. */
   pointBehind(s: Snake, behind: number): { x: number; y: number } {
@@ -421,7 +461,7 @@ export class World {
     if (this.time < s.bounceUntil) s.want = s.dir;
     const max = turnOf(s.body[0], this.rules) * DT;
     s.dir += Math.max(-max, Math.min(max, angleDiff(s.want, s.dir)));
-    const step = speedOf(s.body[0], this.rules) * DT;
+    const step = speedOf(s.body[0], this.rules, s.dashing) * DT;
     s.x0 = s.x;
     s.y0 = s.y;
     s.x += Math.cos(s.dir) * step;
@@ -527,10 +567,7 @@ export class World {
       this.layout(s);
       // свой укус метод не роняет, пока клетки те же. Со склейкой старым числам верить нельзя: они сложатся
       if (!s.run || (!cuts.has(s) && heads.get(s)!.value && !this.rules.merge)) continue;
-      // метод может поймать исключение и продолжить уже с настоящим телом
-      s.run.copy.reset(s.body);
-      s.run.seen = s.body.slice();
-      this.advance(s, s.run, new ConcurrentModificationException());
+      this.interrupt(s, s.run);
     }
     for (const [s, death] of dead) this.die(s, death);
   }
@@ -539,7 +576,7 @@ export class World {
     for (let i = 0; i < s.body.length; i++) this.shed(s.px[i], s.py[i], s.body[i]);
     for (const v of s.pending) this.shed(s.x, s.y, v);
     this.events.push({ type: 'death', snake: s, death, body: s.body, life: this.time - s.bornAt });
-    s.alive = false;
+    s.alive = s.dashing = false;
     s.run = null;
     s.pending = [];
     s.diedAt = this.time;
@@ -564,6 +601,7 @@ export class World {
   step(): void {
     this.tick++;
     this.refillFood();
+    for (const s of this.snakes) if (s.alive) this.rush(s);
     for (const s of this.snakes) if (s.alive && s.run) this.compute(s);
     for (const s of this.snakes) if (s.alive) this.move(s);
     this.collide();

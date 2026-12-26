@@ -81,6 +81,49 @@ describe('мозг бота под новые правила', () => {
   });
 });
 
+describe('рывок бота', () => {
+  const base = { ...TACTICS.охотник, fear: 0, escape: 0, chase: 0, treat: 100, hunt: null, calm: null, flee: null, maxLength: 999, dropBelow: 0 };
+  const ask = (t: Partial<typeof base>, body: number[], enemy: { x: number; dir: number; body: number[] } | null): boolean => {
+    const w = new World({ food: 0 }, 1), s = w.add('бот');
+    w.place(s, 0, 0, 0, body);
+    if (enemy) w.place(w.add('враг'), enemy.x, 0, enemy.dir, enemy.body);
+    else w.putFood(300, 0, 80);
+    return think(w, s, { ...base, ...t }, w.rng).dash!;
+  };
+
+  it('удирает от сильной головы, только если та ползёт на него и близко', () => {
+    const body = [20, 5, 5, 5, 5, 5];
+    expect(ask({ escape: 250 }, body, { x: 200, dir: Math.PI, body: [90, 5] })).toBe(true);
+    expect(ask({ escape: 250 }, body, { x: 200, dir: 0, body: [90, 5] })).toBe(false);
+    expect(ask({ escape: 150 }, body, { x: 200, dir: Math.PI, body: [90, 5] })).toBe(false);
+    expect(ask({ escape: 250 }, body, { x: 200, dir: Math.PI, body: [10, 5] })).toBe(false);
+  });
+
+  it('сначала спасительная кнопка, потом ноги: рывок оборвал бы метод', () => {
+    const t = { ...base, escape: 250, flee: 'reload' } as const;
+    const ask = (body: number[]): unknown => {
+      const w = new World({ food: 0 }, 1), s = w.add('бот', buttonsOf(t));
+      w.place(s, 0, 0, 0, body);
+      w.place(w.add('враг'), 200, 0, Math.PI, [90, 5]);
+      const { button, dash } = think(w, s, t, w.rng), first = [s.buttons[button - 1]?.name, dash];
+      w.control(s, { dir: 0, button, dash });
+      return [first, s.run && think(w, s, t, w.rng).dash];
+    };
+    expect(ask([20, 5, 80, 5])).toEqual([['reload', false], false]);
+    expect(ask([20, 5, 5, 5])).toEqual([[undefined, true], null]);
+  });
+
+  it('догоняет слабую голову и бросается к крупной еде, но не последними клетками', () => {
+    const body = [50, 5, 5, 5, 5, 5], weak = { x: 300, dir: 0, body: [10, 5] };
+    // встретятся они дальше, чем слабый сейчас: он уползает
+    expect(ask({ chase: 500 }, body, weak)).toBe(true);
+    expect(ask({ chase: 400 }, body, weak)).toBe(false);
+    expect(ask({ chase: 500 }, [50, 5], weak)).toBe(false);
+    expect(ask({ treat: 80 }, body, null)).toBe(true);
+    expect(ask({ treat: 81 }, body, null)).toBe(false);
+  });
+});
+
 describe('бои', () => {
   it('рассадка честная: восемь мест, у всех тактик поровну', () => {
     const { names } = mixedMatches(48, 1, 300, {});

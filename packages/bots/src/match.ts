@@ -32,6 +32,8 @@ export interface MatchResult {
   deaths: Record<string, number>;
   runs: Record<string, number>;
   bites: number;
+  /** Доля времени на рывке, сколько суммы на нём сгорело и сколько укусов и убийств сделано прямо на рывке. */
+  dash: { time: number; burned: number; bites: number; kills: number };
   /** Средняя сумма живой змеи на отметках GROWTH_AT. */
   growth: number[];
 }
@@ -45,21 +47,31 @@ export function runMatch({ rules, seed, seconds, seats }: MatchSetup): MatchResu
   const seatOf = new Map<Snake, number>();
   const led = new Float64Array(seats.length), headSum = new Float64Array(seats.length), headCount = new Float64Array(seats.length);
   seats.forEach((t, i) => seatOf.set(world.add(String(i), buttonsOf(t)), i));
-  const out: MatchResult = { winner: -1, sums: [], lengths: [], heads: [], lives: [], deaths: {}, runs: {}, bites: 0, growth: [] };
+  const out: MatchResult = { winner: -1, sums: [], lengths: [], heads: [], lives: [], deaths: {}, runs: {}, bites: 0, dash: { time: 0, burned: 0, bites: 0, kills: 0 }, growth: [] };
   const weights: number[][] = seats.map(() => []);
   const count = (o: Record<string, number>, k: string): void => { o[k] = (o[k] ?? 0) + 1; };
+
+  let alive = 0;
 
   for (const s of world.snakes) world.spawn(s);
   const total = Math.round(seconds / DT);
   for (let k = 0; k < total; k++) {
     for (const s of world.snakes) drive(world, s, seats[seatOf.get(s)!], rng);
     world.step();
+    for (const s of world.snakes) if (s.alive) {
+      alive++;
+      if (s.dashing) out.dash.time++;
+    }
     for (const e of world.takeEvents()) {
-      if (e.type === 'bite') out.bites++;
+      if (e.type === 'bite') {
+        out.bites++;
+        if (e.by.dashing) out.dash.bites++;
+      } else if (e.type === 'burn') out.dash.burned += e.v;
       else if (e.type === 'run') count(out.runs, e.method.name + ':' + e.end);
       else if (e.type === 'death') {
         const seat = seatOf.get(e.snake)!;
         count(out.deaths, e.death.why);
+        if (e.death.why === 'head' && e.death.by.dashing) out.dash.kills++;
         out.lives.push({ seat, life: e.life, led: led[seat], died: true, weights: weights[seat] });
         led[seat] = 0;
         weights[seat] = [];
@@ -90,6 +102,7 @@ export function runMatch({ rules, seed, seconds, seats }: MatchSetup): MatchResu
     out.lengths[seat] = s.alive ? s.body.length : 0;
     out.heads[seat] = headSum[seat] / Math.max(1, headCount[seat]);
   }
+  out.dash.time /= Math.max(1, alive);
   const first = world.ranking()[0];
   if (first) out.winner = seatOf.get(first)!;
   return out;

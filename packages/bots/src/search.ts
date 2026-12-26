@@ -7,7 +7,7 @@ import { TACTICS, TACTIC_NAMES, type Character, type Tactic, type TacticName } f
 /** Границы, в которых взломщик крутит каждое число тактики. */
 const RANGE: Record<{ [K in keyof Tactic]: Tactic[K] extends number ? K : never }[keyof Tactic], [number, number]> = {
   food: [0, 4], taste: [0, 1.5], minFood: [0, 60], bite: [0, 4], from: [0, 0.9], thrift: [0, 4], duel: [0, 3],
-  fear: [0, 400], care: [0, 30], maxLength: [10, 120], dropBelow: [0, 50],
+  fear: [0, 400], care: [0, 30], escape: [0, 400], chase: [0, 600], treat: [0, 120], maxLength: [10, 120], dropBelow: [0, 50],
 };
 const NUMBERS = Object.keys(RANGE) as (keyof typeof RANGE)[];
 const SITUATIONS = ['hunt', 'calm', 'flee'] as const;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DT, RULES, STARTER, sumOf, type Input } from '@slice/core';
 import { TACTIC_NAMES } from '@slice/bots';
 import { python } from '@slice/lang';
-import { Game, METHODS, SEATS, beyond, pathAhead, ticksOf } from '../src/game.ts';
+import { Game, METHODS, SEATS, beyond, pathAhead, rulesFrom, ticksOf } from '../src/game.ts';
 import { cells, deathText, seconds } from '../src/text.ts';
 
 const still: Input = { dir: 0, button: 0 };
@@ -176,6 +176,42 @@ describe('дуга поворота', () => {
         expect(g.me.y).toBeCloseTo(p.y, 9);
       }
     }
+  });
+});
+
+describe('правила из адреса', () => {
+  it('меняют только то, что есть в правилах и похоже на число', () => {
+    const ask = (q: string): unknown => rulesFrom(new URLSearchParams(q));
+    expect(ask('?dash=4&speed=120.5&seed=5')).toEqual({ dash: 4, speed: 120.5 });
+    expect(ask('?dash=быстро&speed=-3&cpu=0&merge=1&space=Infinity&toString=2')).toEqual({});
+    expect(new Game(1, { dash: 4 }).world.rules).toEqual({ ...RULES, dash: 4 });
+  });
+});
+
+describe('рывок', () => {
+  it('дуга на рывке длиннее, и змея ползёт ровно по ней', () => {
+    for (const head of [3, 99]) {
+      const g = alone([head, 99, 99]), dash = { dir: 2.5, button: 0, dash: true };
+      const calm = pathAhead(g.me, 2.5, g.world.rules, 0.5).at(-1)!;
+      g.step(dash);
+      const start = { x: g.me.x, y: g.me.y }, path = pathAhead(g.me, 2.5, g.world.rules, 1);
+      expect(Math.hypot(path[14].x - start.x, path[14].y - start.y)).toBeGreaterThan(1.5 * Math.hypot(calm.x, calm.y));
+      for (const p of path) {
+        g.step(dash);
+        expect(g.me.x).toBeCloseTo(p.x, 9);
+        expect(g.me.y).toBeCloseTo(p.y, 9);
+      }
+    }
+  });
+
+  it('обрывает метод игрока, и панель кода это знает', () => {
+    const g = alone([5, 9, 3, 7, 40]);
+    g.step({ dir: 0, button: 2 });
+    expect(g.me.run).not.toBe(null);
+    const events = g.step({ dir: 0, button: 0, dash: true });
+    expect(events.map((e) => e.type)).toEqual(['burn', 'run']);
+    expect(g.lastRun).toMatchObject({ end: 'crash', method: { name: 'insertion' } });
+    expect(g.me.body).toEqual([5, 9, 3, 7]);
   });
 });
 

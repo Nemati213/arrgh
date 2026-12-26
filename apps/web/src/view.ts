@@ -10,12 +10,16 @@ const AHEAD = 1.8;
 const WIDTH = 1450;
 /** О чужих головах дальше этого стрелки молчат, а самих стрелок не больше стольких. */
 const RADAR = 1500, ARROWS = 7;
+/** Сколько секунд догорает клетка, съеденная рывком. */
+const EMBER = 0.6;
 const FONT = '"Segoe UI", system-ui, sans-serif';
 
 /** Где клетка нарисована сейчас. Настоящее место может быть уже другим, картинка его догоняет. */
 interface Cell { at: number; age: number; frame: number }
 /** Число летит от места, где лежало, к голове. */
 interface Crumb { v: number; x: number; y: number; to: Snake; age: number; time: number }
+/** Клетка, которую съел рывок: догорает там, где был хвост. */
+interface Ember { v: number; x: number; y: number; age: number }
 interface Note { text: string; x: number; y: number; color: string; big: boolean; age: number }
 
 export class View {
@@ -29,6 +33,7 @@ export class View {
   private frame = 0;
   private cells = new Map<number, Cell>();
   private crumbs: Crumb[] = [];
+  private embers: Ember[] = [];
   private notes: Note[] = [];
   private world!: World;
 
@@ -51,6 +56,7 @@ export class View {
     this.cam.x = s.x;
     this.cam.y = s.y;
     this.crumbs = [];
+    this.embers = [];
     this.notes = [];
   }
 
@@ -69,6 +75,8 @@ export class View {
       } else if (e.type === 'bite') {
         if (e.victim === me) this.say(`минус ${cells(e.lost)}`, me.x, me.y, '#ff6b78', true);
         else if (e.by === me) this.say(`откусил ${cells(e.lost)}`, me.x, me.y, GOOD, true);
+      } else if (e.type === 'burn') {
+        this.embers.push({ v: e.v, x: e.x, y: e.y, age: 0 });
       } else if (e.type === 'run') {
         if (e.snake === me && e.end === 'crash') this.say('ConcurrentModificationException', me.x, me.y + 30, '#ff8d98');
       } else if (e.death.by === me) this.say(`${e.snake.name}: конец`, e.snake.x, e.snake.y, EVEN, true);
@@ -101,6 +109,7 @@ export class View {
       this.magnet(game, alpha);
       if (want !== null) this.path(game, want, alpha);
     }
+    this.drawEmbers(dt);
     for (const s of world.snakes) if (s.alive && s !== me) this.snake(game, s, alpha, dt, null);
     if (me.alive) this.snake(game, me, alpha, dt, want);
     this.flyCrumbs(dt);
@@ -193,6 +202,7 @@ export class View {
   private snake(game: Game, s: Snake, alpha: number, dt: number, want: number | null): void {
     const { ctx } = this, { world, me } = game, behind = late(s, alpha), mine = s === me;
     if (!this.near(s)) return;
+    if (s.dashing) this.flame(s, behind);
     const H = me.alive ? me.body[0] : 0, n = s.body.length, follow = 1 - Math.exp(-dt * 13);
     for (let i = n - 1; i >= 0; i--) {
       const id = s.ids[i], goal = s.slot[i], v = s.body[i], r = radius(v);
@@ -259,6 +269,42 @@ export class View {
     const { cam, w, h, world } = this, hw = w / 2 / cam.z + 90, hh = h / 2 / cam.z + 90;
     return Math.abs(world.way(cam.x, (s.minX + s.maxX) / 2)) < hw + (s.maxX - s.minX) / 2
       && Math.abs(world.way(cam.y, (s.minY + s.maxY) / 2)) < hh + (s.maxY - s.minY) / 2;
+  }
+
+  /** Огненная полоса под телом и за ним: издалека видно, кто идёт на рывке. */
+  private flame(s: Snake, behind: number): void {
+    const { ctx, world } = this, long = s.slot[s.slot.length - 1] + 70, step = 24;
+    ctx.beginPath();
+    let px = Infinity, py = Infinity;
+    for (let at = 0; at <= long; at += step) {
+      const p = world.pointBehind(s, at + behind), x = this.nearX(p.x), y = this.nearY(p.y);
+      // у шва поля соседние точки могут оказаться на разных краях, линию между ними не ведём
+      if (Math.abs(x - px) + Math.abs(y - py) > step * 3) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      px = x;
+      py = y;
+    }
+    const beat = 0.5 + 0.5 * Math.sin(world.time * 22 + s.id);
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (const [width, alpha] of [[64 + beat * 10, 0.16], [46, 0.3]]) {
+      ctx.lineWidth = width;
+      ctx.strokeStyle = `rgba(255,${150 + Math.round(beat * 40)},50,${alpha})`;
+      ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+  }
+
+  private drawEmbers(dt: number): void {
+    this.embers = this.embers.filter((e) => (e.age += dt) < EMBER);
+    for (const e of this.embers) {
+      const k = e.age / EMBER, x = this.nearX(e.x), y = this.nearY(e.y);
+      if (!this.sees(x, y, 60)) continue;
+      const { ctx } = this;
+      ctx.beginPath();
+      ctx.arc(x, y, radius(e.v) * (1 + k), 0, 7);
+      ctx.fillStyle = `rgba(255,150,40,${0.45 * (1 - k)})`;
+      ctx.fill();
+      this.ball(e.v, x, y, 1 - 0.8 * k, 1 - k);
+    }
   }
 
   private flyCrumbs(dt: number): void {

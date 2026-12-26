@@ -28,6 +28,7 @@ export class Hud {
   private readonly sum = el('b', '0');
   private readonly rows = {} as Record<keyof typeof ROWS, HTMLElement>;
   private readonly keys: { button: HTMLElement; time: HTMLElement }[] = [];
+  private readonly dash = { button: el('button', '', 'dash'), time: el('small') };
   private readonly foot = el('div', '', 'foot');
   private shown: string | null = null;
   private lines: HTMLElement[] = [];
@@ -35,7 +36,7 @@ export class Hud {
   /** Чью цену считаем следующей: по одной за раз, на длинной змее это заметная работа. */
   private turn = -1;
 
-  constructor(press: (button: number) => void) {
+  constructor(press: (button: number) => void, hold: (on: boolean) => void) {
     $('me').append('Сумма', this.sum);
     for (const [key, title] of Object.entries(ROWS)) {
       const row = el('div', '', 'row'), value = el('span', '—');
@@ -54,10 +55,20 @@ export class Hud {
       $('keys').append(button);
       this.keys.push({ button, time });
     });
+    const { button, time } = this.dash;
+    button.append(el('kbd', 'Shift'), 'рывок', time);
+    button.title = 'держи: вчетверо быстрее, но сгорает хвост';
+    button.addEventListener('pointerdown', () => hold(true));
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(type, () => {
+      hold(false);
+      button.blur();
+    });
+    $('keys').append(button);
   }
 
   update(game: Game, dt: number, window: { w: number; h: number }): void {
     this.code(game);
+    this.dash.button.classList.toggle('run', game.me.dashing);
     this.wait -= dt;
     if (this.wait > 0) return;
     this.wait = EVERY;
@@ -97,11 +108,13 @@ export class Hud {
 
   private numbers({ me, world: { rules } }: Game): void {
     if (!me.alive) return;
+    const left = me.dashLeft(rules);
+    put(this.dash.time, left ? `хватит на ${seconds(left)}` : 'сжигать нечего');
     const { rows } = this, H = me.body[0], pull = Math.round(reachOf(H, rules) - radius(H) - 14);
     put(this.sum, String(me.sum));
     put(rows.length, String(me.body.length));
     put(rows.head, String(H));
-    put(rows.speed, percent(speedOf(H, rules) / rules.speed));
+    put(rows.speed, percent(speedOf(H, rules, me.dashing) / rules.speed));
     put(rows.turn, percent(turnOf(H, rules) / rules.turn));
     put(rows.pull, pull ? `+${pull}` : 'нет');
     put(rows.wait, String(me.pending.length));

@@ -1,5 +1,5 @@
 import { DT } from '@slice/core';
-import { Game } from './game.ts';
+import { Game, rulesFrom } from './game.ts';
 import { Hud, hideScreen, showScreen } from './hud.ts';
 import { deathText, lifeText } from './text.ts';
 import { View } from './view.ts';
@@ -8,16 +8,19 @@ import { View } from './view.ts';
 type State = 'menu' | 'play' | 'pause' | 'dead';
 
 const canvas = document.getElementById('field') as HTMLCanvasElement;
-// ?seed=5 повторяет то же поле с теми же ботами
-const fixed = Number(new URLSearchParams(location.search).get('seed'));
-const newGame = (): Game => new Game(fixed || Math.floor(Math.random() * 2 ** 32));
+// ?seed=5 повторяет то же поле с теми же ботами, ?dash=5&speed=120 меняет правила, чтобы попробовать их на ощупь
+const query = new URLSearchParams(location.search), fixed = Number(query.get('seed')), changed = rulesFrom(query);
+const newGame = (): Game => new Game(fixed || Math.floor(Math.random() * 2 ** 32), changed);
 
 let game = newGame(), state: State = 'menu', button = 0, screenAt = 0;
 let mouse = { x: 1, y: 0 };
+/** Чем сейчас держат рывок. Shift у Windows занят залипанием клавиш, поэтому есть и кнопка мыши. */
+const holds = new Set<'key' | 'mouse' | 'button'>();
 const view = new View(canvas);
-const hud = new Hud(press);
+const hud = new Hud(press, (on) => hold('button', on));
 
 function press(n: number): void { if (state === 'play') button = n; }
+function hold(by: 'key' | 'mouse' | 'button', on: boolean): void { if (on) holds.add(by); else holds.delete(by); }
 
 // ---------------------------------------------------------------- экраны
 
@@ -41,6 +44,7 @@ function go(): void {
 }
 
 function pause(): void {
+  holds.clear(); // отпущенную за окном клавишу страница не увидит
   if (state !== 'play') return;
   state = 'pause';
   screen('Пауза', ['Поле ждёт тебя.'], 'Дальше');
@@ -50,9 +54,15 @@ function pause(): void {
 
 function aim(e: PointerEvent): void { mouse = { x: e.clientX - innerWidth / 2, y: e.clientY - innerHeight / 2 }; }
 canvas.addEventListener('pointermove', aim);
-canvas.addEventListener('pointerdown', aim);
+canvas.addEventListener('pointerdown', (e) => {
+  aim(e);
+  if (e.pointerType === 'mouse' && e.button === 0) hold('mouse', true);
+});
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => hold('mouse', false));
 
+addEventListener('keyup', (e) => { if (e.key === 'Shift') hold('key', false); });
 addEventListener('keydown', (e) => {
+  if (e.key === 'Shift') hold('key', true);
   if (e.repeat) return;
   const digit = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
   if (digit) press(Number(digit[1]));
@@ -79,7 +89,7 @@ function frame(now: number): void {
   if (state !== 'pause') {
     left += dt;
     for (; left >= DT; left -= DT) {
-      view.show(game, game.step({ dir: want, button }));
+      view.show(game, game.step({ dir: want, button, dash: holds.size > 0 }));
       button = 0;
     }
     if (state === 'play' && game.over) {
@@ -101,6 +111,7 @@ screen('Слайс', [
     'Крупная голова медленная и плохо поворачивает. Точки впереди показывают, куда ты успеешь довернуть.',
     'Голова мельче 15 притягивает еду из голубого круга.',
     'У поля нет края, а своё тело тебя не убивает.',
+    'Держи Shift или кнопку мыши, и змея рванёт вчетверо быстрее. Рывок сжигает числа с хвоста и обрывает код: либо удираешь, либо сортируешь.',
     'Стрелки у края экрана показывают чужие головы: красная сильнее тебя, зелёная слабее. Стрелка пульсирует, если змея ползёт на тебя.',
   ],
   'Кнопки 1–4 запускают код, который перестраивает тело прямо на ходу: крупную в голову, сортировка, разворот, сброс хвоста. P ставит паузу.',

@@ -13,6 +13,10 @@ export interface Rules {
   turn: number;
   /** Доля поворота при голове 99. */
   turnAt99: number;
+  /** Во сколько раз быстрее змея на рывке. Поворот в секунду прежний, поэтому дуга шире. */
+  dash: number;
+  /** Сколько суммы с хвоста сгорает за секунду рывка. */
+  dashBurn: number;
   /** На сколько точек дальше обычного подбирает еду голова 1. */
   pull: number;
   /** С какой головы подбор уже обычный, между ними бонус убывает ровно. */
@@ -43,6 +47,8 @@ export const RULES: Readonly<Rules> = {
   slowAt99: 0.6,
   turn: 2.25,
   turnAt99: 0.4,
+  dash: 4,
+  dashBurn: 20,
   pull: 60,
   pullEnd: 15,
   spend: 1,
@@ -69,7 +75,8 @@ export const gap = (v: number, w: number): number => 0.85 * (RADIUS[v] + RADIUS[
 /** Насколько голова тяжёлая: 0 до десяти, 1 на 99. */
 const weight = (head: number): number => Math.min(1, Math.max(0, (head - 10) / (MAX_CELL - 10)));
 
-export const speedOf = (head: number, rules: Rules): number => rules.speed * (1 - weight(head) * (1 - rules.slowAt99));
+export const speedOf = (head: number, rules: Rules, dashing = false): number =>
+  rules.speed * (1 - weight(head) * (1 - rules.slowAt99)) * (dashing ? rules.dash : 1);
 /** Как быстро голова поворачивает, радиан в секунду. */
 export const turnOf = (head: number, rules: Rules): number => rules.turn * (1 - weight(head) * (1 - rules.turnAt99));
 /** С какого расстояния голова подбирает еду. */

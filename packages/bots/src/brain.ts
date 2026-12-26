@@ -10,6 +10,10 @@ const HOP = 10;
 const BRINGS_MAX = new Set<MethodName>(['reload', 'insertion', 'quick']);
 /** Думает раз в столько шагов: пять раз в секунду, примерно как человек. */
 export const THINK_EVERY = 6;
+/** Чужая голова ползёт на бота, если отклоняется не больше чем на столько радиан. */
+const COMING = 0.7;
+/** Короче этого ради добычи и еды не рвётся: хвост нужен самому. */
+const KEEP = 4;
 /** Через сколько секунд бот начинает новую жизнь. */
 const REBIRTH = 2;
 
@@ -28,50 +32,54 @@ export function drive(world: World, s: Snake, t: Tactic, rng: Rng): void {
 
 /** Решение бота: ему видно то же, что игроку на экране. */
 export function think(world: World, s: Snake, t: Tactic, rng: Rng): Input {
-  const { rules } = world, body = s.body, H = body[0], speed = speedOf(H, rules), turn = turnOf(H, rules);
+  const { rules } = world, body = s.body, H = body[0], speed = speedOf(H, rules), fast = speedOf(H, rules, true), turn = turnOf(H, rules);
 
   // какая голова будет, если перед охотой нажать свою кнопку: мелкая видит и ту добычу, что возьмёт после reload
   const power = t.hunt && BRINGS_MAX.has(t.hunt) ? Math.max(...body) : H;
 
   // ------------------------------------------------ цель
-  let bestScore = 0, tx = 0, ty = 0, prey = false;
+  let bestScore = 0, tx = 0, ty = 0, prey = false, worth = 0;
   // внутрь круга разворота не довернуть, такие цели пропускаем
   const turnR = speed / turn, far = Math.max(0, reachOf(H, rules) - radius(H) - 14);
-  const cx = -Math.sin(s.dir) * turnR, cy = Math.cos(s.dir) * turnR;
+  const sx = -Math.sin(s.dir), sy = Math.cos(s.dir);
+  const inside = (dx: number, dy: number, r: number, blind: number): boolean =>
+    Math.hypot(dx - sx * r, dy - sy * r) < blind || Math.hypot(dx + sx * r, dy + sy * r) < blind;
   const hx = Math.cos(s.dir), hy = Math.sin(s.dir);
-  const consider = (weight: number, x: number, y: number, isPrey: boolean): void => {
+  const consider = (weight: number, x: number, y: number, food: number): void => {
     const dx = world.way(s.x, x), dy = world.way(s.y, y), d = Math.sqrt(dx * dx + dy * dy);
     if (d > VIEW) return;
     // еду мелкая голова достаёт издалека, до добычи надо доползти
-    const spare = isPrey ? 0 : far;
+    const spare = food ? far : 0;
     const score = weight * (1.3 + (dx * hx + dy * hy) / (d + 1)) / (Math.max(0, d - spare) + 70);
     if (score <= bestScore) return;
-    const blind = turnR - 22 - spare;
-    if (Math.hypot(dx - cx, dy - cy) < blind || Math.hypot(dx + cx, dy + cy) < blind) return;
+    if (inside(dx, dy, turnR, turnR - 22 - spare)) return;
     bestScore = score;
     tx = dx;
     ty = dy;
-    prey = isPrey;
+    prey = !food;
+    worth = food;
   };
-  for (const f of world.foodNear(s.x, s.y, VIEW)) if (f.v >= t.minFood) consider(t.food * Math.pow(f.v, t.taste), f.x, f.y, false);
+  for (const f of world.foodNear(s.x, s.y, VIEW)) if (f.v >= t.minFood) consider(t.food * Math.pow(f.v, t.taste), f.x, f.y, f.v);
 
   // ------------------------------------------------ опасности
   const threats: number[] = [];
-  let danger = false, awayX = 0, awayY = 0;
+  let danger = false, chased = false, awayX = 0, awayY = 0;
   for (const e of world.snakes) {
     if (e === s || !e.alive) continue;
     const eb = e.body, n = eb.length, ex = world.way(s.x, e.x), ey = world.way(s.y, e.y), dHead = Math.hypot(ex, ey);
     if (dHead > VIEW + e.slot[n - 1]) continue;
-    const eSpeed = speedOf(eb[0], rules);
+    const eSpeed = speedOf(eb[0], rules, e.dashing);
     if (dHead < VIEW) {
       if (compareBodies(eb, body) >= 0) {
         threats.push(ex + Math.cos(e.dir) * eSpeed * 0.6, ey + Math.sin(e.dir) * eSpeed * 0.6, 62 + t.care);
-        if (dHead < t.fear) {
+        const coming = dHead < t.escape && Math.abs(angleDiff(Math.atan2(-ey, -ex), e.dir)) < COMING;
+        if (coming) chased = true;
+        if (coming || dHead < t.fear) {
           danger = true;
           awayX -= ex / dHead;
           awayY -= ey / dHead;
         }
-      } else if (t.duel) consider(t.duel * Math.sqrt(e.sum), e.x + Math.cos(e.dir) * dHead * 0.5, e.y + Math.sin(e.dir) * dHead * 0.5, true);
+      } else if (t.duel) consider(t.duel * Math.sqrt(e.sum), e.x + Math.cos(e.dir) * dHead * 0.5, e.y + Math.sin(e.dir) * dHead * 0.5, 0);
     }
     let tail = 0;
     for (let i = n - 1; i >= 1; i--) {
@@ -81,8 +89,8 @@ export function think(world: World, s: Snake, t: Tactic, rng: Rng): Input {
         const gain = tail - t.thrift * c;
         if (gain > 0) {
           // клетка уползает вперёд по телу, целимся туда, где она будет
-          const p = world.pointBehind(e, Math.max(0, e.slot[i] - eSpeed * Math.hypot(dx, dy) / speed));
-          consider(t.bite * Math.sqrt(gain), p.x, p.y, true);
+          const d = Math.hypot(dx, dy), p = world.pointBehind(e, Math.max(0, e.slot[i] - eSpeed * d / (d < t.chase ? fast : speed)));
+          consider(t.bite * Math.sqrt(gain), p.x, p.y, 0);
         }
       }
       tail += c;
@@ -93,8 +101,20 @@ export function think(world: World, s: Snake, t: Tactic, rng: Rng): Input {
   if (danger) desired = Math.atan2(awayY, awayX);
   desired += (rng() - 0.5) * 0.15;
 
+  // ------------------------------------------------ рывок: удрать, а если кнопки не нужны, то догнать
+  const button = chooseButton(s, t, danger, prey);
+  let dash = false;
+  if (chased) {
+    // рывок обронит метод, поэтому сначала спасительная кнопка, и только если её нет, бежать
+    dash = !button && !s.run && body.length > 1;
+  } else if (bestScore && !danger && !button && !s.run && body.length > KEEP) {
+    const fastR = fast / turn, d = Math.hypot(tx, ty);
+    // на рывке дуга шире, поэтому сначала развернуться к цели
+    dash = (prey ? d < t.chase : worth >= t.treat) && !inside(tx, ty, fastR, fastR - 22 - (prey ? 0 : far));
+  }
+
   // ------------------------------------------------ руль: проиграть каждый поворот на две секунды вперёд
-  const hop = speed * DT * HOP, maxTurn = turn * DT * HOP;
+  const hop = (dash ? fast : speed) * DT * HOP, maxTurn = turn * DT * HOP;
   let dir = desired, best = -Infinity;
   for (let k = 0; k <= 16; k++) {
     const a = desired + (k & 1 ? -1 : 1) * Math.ceil(k / 2) * 0.38;
@@ -119,7 +139,7 @@ export function think(world: World, s: Snake, t: Tactic, rng: Rng): Input {
       dir = a;
     }
   }
-  return { dir, button: chooseButton(s, t, danger, prey) };
+  return { dir, button, dash };
 }
 
 function chooseButton(s: Snake, t: Tactic, danger: boolean, prey: boolean): number {
