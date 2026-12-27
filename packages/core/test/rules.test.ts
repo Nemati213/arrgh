@@ -59,10 +59,12 @@ describe('тело и скорость', () => {
     expect(compareBodies([5, 1], [5, 1])).toBe(0);
   });
 
-  it('места в таблице по сумме', () => {
-    const w = quiet();
+  it('места в таблице по очкам: сумма, а при похожей сумме выше длинная', () => {
+    const w = quiet({ longer: 0.01 });
     const a = put(w, 0, 0, 0, [50]), b = put(w, 0, 500, 0, [20, 20, 20]);
-    expect(w.ranking()).toEqual([b, a]);
+    const c = put(w, 0, 1000, 0, Array(20).fill(5)), d = put(w, 0, 1500, 0, [99, 11]);
+    expect([a, b, c, d].map((s) => w.points(s))).toEqual([51, 62, 120, 112]);
+    expect(w.ranking()).toEqual([c, d, b, a]);
   });
 });
 

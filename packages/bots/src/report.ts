@@ -25,7 +25,7 @@ export interface Report {
   /** Сколько таких лидеров умерло за замер. */
   leaderDeaths: number;
   meanLife: number;
-  topSum: number;
+  topPoints: number;
   topLength: number;
   deaths: Record<string, number>;
   runs: Record<string, number>;
@@ -66,9 +66,9 @@ export function report(results: MatchResult[], names: string[][]): Report {
   return {
     matches: results.length, first, deaths, runs,
     leaderLife: lifeOf(leaders), leaderDeaths: leaders.filter((l) => l.died).length, meanLife: lifeOf(lives),
-    topSum: mean((r) => Math.max(...r.sums)), topLength: mean((r) => r.lengths[r.winner] ?? 0), bites: mean((r) => r.bites),
+    topPoints: mean((r) => Math.max(...r.points)), topLength: mean((r) => r.lengths[r.winner] ?? 0), bites: mean((r) => r.bites),
     dash: { time: mean((r) => r.dash.time), burned: mean((r) => r.dash.burned), bites: mean((r) => r.dash.bites), kills: mean((r) => r.dash.kills) },
-    trials: { passed: results.reduce((n, r) => n + r.trials.passed, 0), died: results.reduce((n, r) => n + r.trials.died, 0) },
+    trials: { passed: results.reduce((n, r) => n + r.trials.passed, 0), died: results.reduce((n, r) => n + r.trials.died, 0), prize: results.reduce((n, r) => n + r.trials.prize, 0) },
     growth: (results[0]?.growth ?? []).map((_, i) => mean((r) => r.growth[i])),
     path: ELDER_MARKS.map((_, i) => elders.reduce((n, l) => n + l.weights[i], 0) / Math.max(1, elders.length)), elders: elders.length,
   };

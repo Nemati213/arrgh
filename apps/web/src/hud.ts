@@ -1,10 +1,10 @@
-import { radius, reachOf, speedOf, ticksOf, turnOf, type Method } from '@slice/core';
+import { pointsOf, radius, reachOf, speedOf, ticksOf, turnOf, type Method } from '@slice/core';
 import { $, el, put } from './dom.ts';
 import type { Game } from './game.ts';
 import { drawMap } from './map.ts';
 import { METHODS } from './methods.ts';
 import { TrialPanel } from './trial.ts';
-import { END, percent, seconds, ticksText, titleOf } from './text.ts';
+import { END, big, percent, seconds, ticksText, titleOf } from './text.ts';
 
 /** Числа обновляются пять раз в секунду, код каждый кадр. */
 const EVERY = 0.2;
@@ -15,10 +15,10 @@ const TOP = 8;
 /** Сколько секунд гаснет строка кода, по которой прошёл метод. */
 const FADE = 0.2;
 
-const ROWS = { length: 'Длина', head: 'Голова', speed: 'Скорость', turn: 'Поворот', pull: 'Магнит', wait: 'Ждут конца метода' };
+const ROWS = { sum: 'Сумма', length: 'Длина', head: 'Голова', speed: 'Скорость', turn: 'Поворот', pull: 'Магнит', wait: 'Ждут конца метода' };
 
 export class Hud {
-  private readonly sum = el('b', '0');
+  private readonly points = el('b', '0');
   private readonly rows = {} as Record<keyof typeof ROWS, HTMLElement>;
   private readonly keys: { button: HTMLElement; title: HTMLElement; time: HTMLElement }[] = [];
   private readonly dash = { button: el('button', '', 'dash'), time: el('small') };
@@ -36,7 +36,8 @@ export class Hud {
 
   constructor(press: (button: number) => void, hold: (on: boolean) => void, code: () => void) {
     $('code').append(this.text, this.foot);
-    $('me').append('Сумма', this.sum);
+    $('me').append('Очки', this.points);
+    $('me').title = 'сумма, и за каждую клетку длины ещё немного сверху';
     for (const [key, title] of Object.entries(ROWS)) {
       const row = el('div', '', 'row'), value = el('span', '—');
       row.append(el('span', title), value);
@@ -136,7 +137,8 @@ export class Hud {
     const left = me.dashLeft(rules);
     put(this.dash.time, left ? `хватит на ${seconds(left)}` : 'сжигать нечего');
     const { rows } = this, H = me.body[0], pull = Math.round(reachOf(H, rules) - radius(H) - 14);
-    put(this.sum, String(me.sum));
+    put(this.points, big(pointsOf(me.body, rules)));
+    put(rows.sum, String(me.sum));
     put(rows.length, String(me.body.length));
     put(rows.head, String(H));
     put(rows.speed, percent(speedOf(H, rules, me.dashing) / rules.speed));
@@ -155,7 +157,7 @@ export class Hud {
     $('top').replaceChildren(...world.ranking().flatMap((s, i) => {
       if (i >= TOP && s !== me) return [];
       const row = el('div', '', s === me ? 'my' : '');
-      row.append(el('span', `${i + 1}. ${s.name}`), el('span', String(s.sum)));
+      row.append(el('span', `${i + 1}. ${s.name}`), el('span', big(world.points(s))));
       return [row];
     }));
   }

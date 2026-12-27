@@ -55,7 +55,7 @@ export interface Score {
   tactic: Tactic;
   /** Доля боёв, где кончил первым. При равной силе на восьмерых вышло бы 12,5%. */
   first: number;
-  /** Средняя доля от суммы первого: шумит меньше, чем победы, по ней отбираем. */
+  /** Средняя доля от очков первого: шумит меньше, чем победы, по ней отбираем. */
   strength: number;
   /** Средняя клетка в голове. */
   head: number;
@@ -77,7 +77,7 @@ export async function evaluate(
     for (let m = 0; m < matches; m++) {
       const r = results[i * matches + m];
       if (r.winner === m % 8) first++;
-      strength += r.sums[m % 8] / Math.max(1, ...r.sums);
+      strength += r.points[m % 8] / Math.max(1, ...r.points);
       head += r.heads[m % 8];
     }
     return { tactic, first: first / matches, strength: strength / matches, head: head / matches };

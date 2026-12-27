@@ -2,7 +2,7 @@ import { WorkingCopy } from './copy.ts';
 import { TAU, angleDiff, makeRng, nearestOnPath, type Rng } from './math.ts';
 import { MethodError, STARTER, type Method, type Op } from './methods.ts';
 import { nextTask, type Task, type Trial } from './trials.ts';
-import { DT, EXTRA_FOOD, MAX_CELL, RULES, TOUCH, compareBodies, foodValue, gap, radius, reachOf, speedOf, sumOf, turnOf, type Rules } from './rules.ts';
+import { DT, EXTRA_FOOD, MAX_CELL, RULES, TOUCH, compareBodies, foodValue, gap, pointsOf, prizeCells, prizeOf, radius, reachOf, speedOf, sumOf, turnOf, type Rules } from './rules.ts';
 
 /** Летит в метод игрока, когда под ним пропали клетки: откусили тебя, голова сгорела о равную или ты пошёл на рывок. */
 export class ConcurrentModificationException extends Error {
@@ -54,6 +54,8 @@ export type GameEvent =
   | { type: 'task'; task: Task }
   /** Суд: сколько змей прошло и сколько умерло. */
   | { type: 'judged'; task: Task; passed: number; died: number }
+  /** Награда за пройденное событие: клетки уже на хвосте, а если работает метод, ждут его конца. */
+  | { type: 'prize'; snake: Snake; cells: number[] }
   /** line: где метод остановился. error: что сломалось, если end это error. */
   | { type: 'run'; snake: Snake; method: Method; end: RunEnd; ticks: number; line: number; error?: Error };
 
@@ -643,14 +645,28 @@ export class World {
     for (const s of this.snakes) {
       if (!s.alive || this.time - s.bornAt < this.rules.trialRun) continue;
       const score = task.score(s.body);
-      if (score >= task.pass) passed++;
-      else {
+      if (score >= task.pass) {
+        passed++;
+        this.reward(s);
+      } else {
         died++;
         this.die(s, { why: 'trial', by: null, task, score });
       }
     }
     this.trial.last = { task, passed, died };
     this.events.push({ type: 'judged', task, passed, died });
+  }
+
+  private reward(s: Snake): void {
+    const cells = prizeCells(prizeOf(s.body, this.rules), this.trialRng);
+    if (!cells.length) return;
+    this.came += sumOf(cells);
+    if (s.run) s.pending.push(...cells);
+    else {
+      for (const v of cells) this.grow(s, v);
+      this.layout(s);
+    }
+    this.events.push({ type: 'prize', snake: s, cells });
   }
 
   step(): void {
@@ -665,8 +681,10 @@ export class World {
     this.clock();
   }
 
-  /** Места в таблице: по сумме тела. */
+  points(s: Snake): number { return pointsOf(s.body, this.rules); }
+
+  /** Места в таблице: по очкам. */
   ranking(): Snake[] {
-    return this.snakes.filter((s) => s.alive).sort((a, b) => b.sum - a.sum || a.id - b.id);
+    return this.snakes.filter((s) => s.alive).sort((a, b) => this.points(b) - this.points(a) || a.id - b.id);
   }
 }

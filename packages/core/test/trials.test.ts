@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DT, MIN_CELLS, TASK_IDS, World, makeRng, makeTask, nextTask, numbersOf, packsOf, sumOf, type GameEvent } from '../src/index.ts';
-import { put, quiet, steps } from './helpers.ts';
+import { DT, MIN_CELLS, RULES, TASK_IDS, World, makeRng, makeTask, nextTask, numbersOf, packsOf, pointsOf, prizeCells, prizeOf, sumOf, type GameEvent } from '../src/index.ts';
+import { method, present, put, quiet, steps } from './helpers.ts';
 
 const score = (id: Parameters<typeof makeTask>[0], body: number[], k?: number): number => makeTask(id, k).score(body);
 
@@ -59,8 +59,27 @@ describe('оценка события', () => {
   });
 });
 
+describe('награда', () => {
+  it('доля очков, поэтому из двух змей с одной суммой больше получает длинная', () => {
+    const rules = { ...RULES, prize: 0.2, longer: 0.01 };
+    const short = Array<number>(5).fill(80), long = Array<number>(40).fill(10);
+    expect([pointsOf(short, rules), pointsOf(long, rules)]).toEqual([420, 560]);
+    expect([prizeOf(short, rules), prizeOf(long, rules)]).toEqual([84, 112]);
+  });
+
+  it('клетки от 1 до 99, вместе ровно награда, мелкой бывает только последняя', () => {
+    const rng = makeRng(4);
+    for (let prize = 0; prize < 1500; prize++) {
+      const cells = prizeCells(prize, rng);
+      expect(sumOf(cells)).toBe(prize);
+      expect(cells.every((v) => Number.isInteger(v) && v >= 1 && v <= 99)).toBe(true);
+      expect(cells.slice(0, -1).every((v) => v >= 30)).toBe(true);
+    }
+  });
+});
+
 describe('ход события', () => {
-  const rules = { trialRest: 1, trialTime: 4, trialRun: 1 };
+  const rules = { trialRest: 1, trialTime: 4, trialRun: 1, prize: 0 };
   const seconds = (w: World, s: number): GameEvent[] => {
     steps(w, Math.round(s / DT));
     return w.takeEvents();
@@ -94,8 +113,37 @@ describe('ход события', () => {
     expect(sumOf(w.food.map((f) => f.v))).toBe(150);
   });
 
-  it('родившегося под самый конец не судят', () => {
-    const w = quiet(rules);
+  it('прошёл, и награда прилипла к хвосту, а кто умер, не получает ничего', () => {
+    const w = quiet({ ...rules, prize: 1, longer: 0.01 });
+    const good = put(w, 0, 0, 0, [10, 20, 30, 40, 50]);
+    put(w, 0, 400, 0, [50, 40, 30, 20, 10]);
+    seconds(w, 1.1);
+    w.trial.task = makeTask('up');
+    const prizes = seconds(w, 4).filter((e) => e.type === 'prize');
+    expect(prizes).toEqual([{ type: 'prize', snake: good, cells: good.body.slice(5) }]);
+    expect(good.body.slice(0, 5)).toEqual([10, 20, 30, 40, 50]);
+    expect(good.sum).toBe(150 + 158); // 150 плюс 5%, это 157,5
+    expect([good.ids.length, good.px.length]).toEqual([good.body.length, good.body.length]);
+    expect(present(w)).toBe(w.came - w.burned);
+  });
+
+  it('на суде ещё работает метод: награда ждёт его конца', () => {
+    const w = quiet({ ...rules, prize: 1 }), s = put(w, 0, 0, 0, [10, 20, 30, 40, 50]);
+    seconds(w, 1.1);
+    w.trial.task = makeTask('up');
+    const wait = method(function* () { for (;;) yield [1, 0]; });
+    w.press(s, wait);
+    seconds(w, 4);
+    expect(s.body.length).toBe(5);
+    expect(s.pending.length).toBeGreaterThan(0);
+    w.press(s, wait);
+    expect(s.pending).toEqual([]);
+    expect(s.sum).toBe(150 + 158);
+    expect(present(w)).toBe(w.came - w.burned);
+  });
+
+  it('родившегося под самый конец не судят и не награждают', () => {
+    const w = quiet({ ...rules, prize: 1 });
     seconds(w, 4.4);
     w.trial.task = makeTask('up');
     const late = put(w, 0, 0, 0, [50, 40, 30, 20, 10]);

@@ -43,6 +43,10 @@ export interface Rules {
   trialRun: number;
   /** Перерыв между событиями, с него всё и начинается. */
   trialRest: number;
+  /** Какую долю своих очков змея получает клетками, когда проходит событие. */
+  prize: number;
+  /** Сколько к очкам добавляет каждая клетка длины: 0.01 это плюс 1% к сумме. */
+  longer: number;
   /** Разрешены ли a.merge и a.split. */
   merge: boolean;
 }
@@ -69,6 +73,8 @@ export const RULES: Readonly<Rules> = {
   trialTime: 150,
   trialRun: 30,
   trialRest: 20,
+  prize: 0.2,
+  longer: 0.01,
   merge: false,
 };
 
@@ -113,3 +119,21 @@ export const sumOf = (body: readonly number[]): number => {
   for (const v of body) sum += v;
   return sum;
 };
+
+/** Очки, по ним места в таблице: сумма, и чем длиннее змея, тем дороже каждая её клетка. */
+export const pointsOf = (body: readonly number[], rules: Rules): number =>
+  Math.round(sumOf(body) * (1 + rules.longer * body.length));
+/** Сколько суммы змея получит за пройденное событие. */
+export const prizeOf = (body: readonly number[], rules: Rules): number => Math.round(pointsOf(body, rules) * rules.prize);
+/** Награда приходит крупными клетками, мелкая бывает только последней: сдача. u от 0 до 1 на каждую клетку. */
+export function prizeCells(prize: number, u: () => number): number[] {
+  const cells: number[] = [];
+  let left = prize;
+  while (left > MAX_CELL) {
+    const v = BIG_FOOD + Math.floor(u() * (MAX_CELL + 1 - BIG_FOOD));
+    cells.push(v);
+    left -= v;
+  }
+  if (left > 0) cells.push(left);
+  return cells;
+}

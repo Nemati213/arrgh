@@ -1,6 +1,6 @@
 import { TACTICS, TACTIC_NAMES, buttonsOf, drive, type Tactic } from '@slice/bots';
 import {
-  DT, RULES, World, angleDiff, compareBodies, makeRng, speedOf, sumOf, turnOf,
+  DT, RULES, World, angleDiff, compareBodies, makeRng, pointsOf, speedOf, turnOf,
   type Death, type GameEvent, type Input, type Method, type Op, type Rng, type Rules, type RunEnd, type Snake,
 } from '@slice/core';
 import { METHODS } from './methods.ts';
@@ -11,8 +11,8 @@ export const SEATS = 60;
 export const GLOW = 0.25;
 
 export interface LastRun { method: Method; end: RunEnd; ticks: number; line: number; error?: Error }
-/** Чем кончилась жизнь игрока. */
-export interface Over { death: Death; sum: number; best: number; life: number; bites: number; kills: number }
+/** Чем кончилась жизнь игрока. points: очки в последний миг, best: лучшие за жизнь. */
+export interface Over { death: Death; points: number; best: number; life: number; bites: number; kills: number }
 
 /** Бой игрока с ботами. Про экран ничего не знает, поэтому проверяется без браузера. */
 export class Game {
@@ -84,7 +84,7 @@ export class Game {
       if (at > world.time - GLOW) break; // свежие всегда в конце
       this.glow.delete(id);
     }
-    if (me.alive) this.best = Math.max(this.best, me.sum);
+    if (me.alive) this.best = Math.max(this.best, world.points(me));
     for (const e of events) this.note(e);
     return events;
   }
@@ -96,7 +96,7 @@ export class Game {
     if (e.type !== 'death') return;
     if (e.snake === me) {
       const { best, bites, kills } = this;
-      this.over = { death: e.death, sum: sumOf(e.body), best, life: e.life, bites, kills };
+      this.over = { death: e.death, points: pointsOf(e.body, this.world.rules), best, life: e.life, bites, kills };
     } else if (e.death.by === me) {
       this.kills++;
       if (this.over) this.over.kills++;

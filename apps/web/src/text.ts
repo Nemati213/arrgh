@@ -32,6 +32,8 @@ export function clock(s: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
+/** Очки растут до тысяч, поэтому 12 345, а не 12345. */
+export const big = (n: number): string => String(n).replace(/\B(?=(\d{3})+$)/g, '\u00a0');
 export const percent = (x: number): string => Math.round(x * 100) + '%';
 /** Оценка вниз до целого: 89,9 это ещё не 90. */
 export const score = (x: number): string => Math.floor(x * 100 + 1e-6) + '%';
@@ -59,4 +61,4 @@ export function checkText(r: Check, before: readonly number[], mine: boolean, cp
 }
 
 export const lifeText = (o: Over): string =>
-  `Сумма ${o.sum}, лучшая за жизнь ${o.best}. Прожил ${seconds(o.life)}, укусов: ${o.bites}, убийств: ${o.kills}.`;
+  `Очки: ${o.points}, лучшие за жизнь: ${o.best}. Прожил ${seconds(o.life)}, укусов: ${o.bites}, убийств: ${o.kills}.`;

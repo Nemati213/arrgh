@@ -4,7 +4,7 @@ import { TACTIC_NAMES } from '@slice/bots';
 import { python } from '@slice/lang';
 import { Game, SEATS, beyond, pathAhead, rulesFrom } from '../src/game.ts';
 import { METHODS } from '../src/methods.ts';
-import { cells, clock, deathText, score, seconds } from '../src/text.ts';
+import { big, cells, clock, deathText, score, seconds } from '../src/text.ts';
 import { timeText, verdict } from '../src/trial.ts';
 
 const still: Input = { dir: 0, button: 0 };
@@ -52,7 +52,7 @@ describe('бой', () => {
     const g = alone([20, 5, 5]);
     g.world.place(g.world.add('чужак'), 300, -150, -Math.PI / 2, Array(12).fill(90));
     for (let k = 0; k < 300 && !g.over; k++) g.step(still);
-    expect(g.over).toMatchObject({ death: { why: 'side', mine: 20, its: 90 }, sum: 30, best: 30, bites: 0, kills: 0 });
+    expect(g.over).toMatchObject({ death: { why: 'side', mine: 20, its: 90 }, points: 31, best: 31, bites: 0, kills: 0 });
     expect(g.over!.life).toBeGreaterThan(2);
     const { tick } = g.world;
     g.join();
@@ -224,8 +224,20 @@ describe('событие', () => {
       if (g.world.trial.task) g.world.trial.task = makeTask('up');
       g.step(still);
     }
-    expect(g.over).toMatchObject({ death: { why: 'trial', score: 0 }, sum: 150, kills: 0 });
+    expect(g.over).toMatchObject({ death: { why: 'trial', score: 0 }, points: 158, kills: 0 });
     expect(deathText(g.over!.death)).toBe('Ты не прошёл событие «По возрастанию»: оценка 0%, а надо 90%.');
+  });
+
+  it('прошёл, и награда видна в событиях, а очки выросли', () => {
+    const g = alone([10, 20, 30, 40, 50], { trialRest: 0.5, trialTime: 1, trialRun: 0.2, prize: 1 }), before = g.world.points(g.me);
+    const seen: string[] = [];
+    for (let k = 0; k < 50; k++) {
+      if (g.world.trial.task) g.world.trial.task = makeTask('up');
+      seen.push(...g.step(still).filter((e) => e.type === 'prize' && e.snake === g.me).map((e) => e.type));
+    }
+    expect(seen).toEqual(['prize']);
+    expect(g.world.points(g.me)).toBeGreaterThan(2 * before);
+    expect(g.best).toBe(g.world.points(g.me));
   });
 
   it('часы показывают сначала время на код, потом до суда', () => {
@@ -244,7 +256,7 @@ describe('событие', () => {
     const g = alone([5, 9]);
     expect(verdict(g.world, [1, 2, 3, 4, 5])).toEqual([]);
     g.world.trial.task = makeTask('up');
-    expect(verdict(g.world, [1, 2, 3, 4, 5])[0]).toContain('оценка станет 100%, надо 90%. Пройдёшь');
+    expect(verdict(g.world, [1, 2, 3, 4, 5])[0]).toContain('оценка станет 100%, надо 90%. Пройдёшь, награда +');
     expect(verdict(g.world, [1, 2, 3, 5, 4])[0]).toContain('оценка станет 75%, надо 90%. Не хватает');
   });
 });
@@ -259,6 +271,10 @@ describe('надписи', () => {
     expect([1, 2, 5, 11, 12, 21, 104, 111].map(cells)).toEqual(
       ['1 клетка', '2 клетки', '5 клеток', '11 клеток', '12 клеток', '21 клетка', '104 клетки', '111 клеток']);
     expect([seconds(0.04), seconds(3.26), seconds(42.4)]).toEqual(['0,0 с', '3,3 с', '42 с']);
+  });
+
+  it('большие очки читаются по тысячам', () => {
+    expect([0, 999, 1000, 12345, 1234567].map((n) => big(n).replaceAll('\u00a0', ' '))).toEqual(['0', '999', '1 000', '12 345', '1 234 567']);
   });
 
   it('смерть объясняет, кто и чем убил', () => {

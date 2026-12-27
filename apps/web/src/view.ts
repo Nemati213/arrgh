@@ -1,4 +1,4 @@
-import { compareBodies, radius, reachOf, type GameEvent, type Snake, type World } from '@slice/core';
+import { compareBodies, radius, reachOf, sumOf, type GameEvent, type Snake, type World } from '@slice/core';
 import { GLOW, beyond, pathAhead, type Game } from './game.ts';
 import { makeSprites } from './sprites.ts';
 import { cells } from './text.ts';
@@ -79,9 +79,8 @@ export class View {
         this.embers.push({ v: e.v, x: e.x, y: e.y, age: 0 });
       } else if (e.type === 'run') {
         if (e.snake === me && e.end === 'crash') this.say('ConcurrentModificationException', me.x, me.y + 30, '#ff8d98');
-      } else if (e.type === 'judged') {
-        // кто родился под самый конец, того не судили
-        if (me.alive && game.world.time - me.bornAt >= game.world.rules.trialRun) this.say('Прошёл событие!', me.x, me.y, GOOD, true);
+      } else if (e.type === 'prize') {
+        if (e.snake === me) this.say(`Прошёл событие! +${sumOf(e.cells)}`, me.x, me.y, GOOD, true);
       } else if (e.type === 'death' && e.death.by === me) this.say(`${e.snake.name}: конец`, e.snake.x, e.snake.y, EVEN, true);
     }
   }

@@ -22,6 +22,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d111a; col
 .trial .bar.ok i { background: #4be08a; }
 .trial .bar u { position: absolute; top: -3px; width: 2px; height: 14px; background: #fff; }
 .trial .mark { color: #fff !important; font-weight: 600; }
+.trial .prize { color: #4be08a !important; }
 .trial.hot { border-color: #ff4650; }
 .trial.hot .time, .trial.hot .mark { color: #ff8d98 !important; }
 

@@ -145,7 +145,7 @@ describe('бои', () => {
       expect(life).toBeGreaterThan(20);
       expect(life).toBeLessThanOrEqual(40.1);
     }
-    expect(a.sums[a.winner]).toBe(Math.max(...a.sums));
+    expect(a.points[a.winner]).toBe(Math.max(...a.points));
   });
 
   it('командная строка понимает правила и ругается на опечатки', () => {

@@ -46,7 +46,7 @@ export const TACTICS = {
   черепаха: { food: 2, taste: 1.16, minFood: 30, bite: 0.23, from: 0.65, thrift: 0.06, duel: 0, fear: 269.4, care: 8.21, escape: 200, chase: 250, treat: 100, maxLength: 999, dropBelow: 25.1, hunt: null, calm: 'light', flee: 'reload' },
   сортировщик: { food: 2, taste: 1.36, minFood: 14.49, bite: 0, from: 0.79, thrift: 0.06, duel: 0.41, fear: 269.4, care: 16.11, escape: 200, chase: 369.87, treat: 100, maxLength: 999, dropBelow: 37.12, hunt: 'insertion', calm: 'insertion', flee: 'insertion' },
   хвостоед: { food: 2, taste: 1.16, minFood: 30, bite: 2, from: 0.66, thrift: 0.06, duel: 0, fear: 269.4, care: 8.21, escape: 200, chase: 250, treat: 100, maxLength: 999, dropBelow: 25.1, hunt: null, calm: 'light', flee: 'reload' },
-  шустрый: { food: 0.47, taste: 1.5, minFood: 10.72, bite: 1.11, from: 0.09, thrift: 0.06, duel: 0, fear: 325.97, care: 11.2, escape: 308.92, chase: 355.43, treat: 100, maxLength: 999, dropBelow: 14.1, hunt: null, calm: 'light', flee: null },
+  шустрый: { food: 1, taste: 1.46, minFood: 30, bite: 2.5, from: 0.3, thrift: 0.85, duel: 1.75, fear: 266.69, care: 15.19, escape: 165.83, chase: 250, treat: 103.57, maxLength: 999, dropBelow: 24.15, hunt: 'insertion', calm: 'light', flee: 'light' },
 } satisfies Record<string, Tactic>;
 export type TacticName = keyof typeof TACTICS;
 
