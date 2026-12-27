@@ -5,7 +5,7 @@ import { python } from '@slice/lang';
 import { Game, SEATS, beyond, pathAhead, rulesFrom } from '../src/game.ts';
 import { METHODS } from '../src/methods.ts';
 import { cells, clock, deathText, score, seconds } from '../src/text.ts';
-import { verdict } from '../src/trial.ts';
+import { timeText, verdict } from '../src/trial.ts';
 
 const still: Input = { dir: 0, button: 0 };
 
@@ -226,6 +226,18 @@ describe('событие', () => {
     }
     expect(g.over).toMatchObject({ death: { why: 'trial', score: 0 }, sum: 150, kills: 0 });
     expect(deathText(g.over!.death)).toBe('Ты не прошёл событие «По возрастанию»: оценка 0%, а надо 90%.');
+  });
+
+  it('часы показывают сначала время на код, потом до суда', () => {
+    const g = alone([10, 20, 30, 40, 50]), { world } = g, wait = (s: number): string => {
+      for (let k = 0; k < Math.round(s / DT); k++) g.step(still);
+      return timeText(world);
+    };
+    const { trialRest, trialTime, trialRun } = RULES;
+    expect(timeText(world)).toBe('0:20');
+    expect(wait(trialRest + 0.1)).toBe('на код 2:00');
+    expect(wait(trialTime - trialRun)).toBe('суд через 0:30');
+    expect(wait(trialRun)).toBe('0:20');
   });
 
   it('проверка метода говорит, хватит ли оценки', () => {

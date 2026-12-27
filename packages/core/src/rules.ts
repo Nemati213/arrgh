@@ -65,9 +65,10 @@ export const RULES: Readonly<Rules> = {
   foodLife: 120,
   startSum: 150,
   space: 665,
-  trialTime: 300,
+  // пока временно почаще: две минуты на код и полминуты на запуск. Было 300, 30 и 60
+  trialTime: 150,
   trialRun: 30,
-  trialRest: 60,
+  trialRest: 20,
   merge: false,
 };
 

@@ -23,12 +23,12 @@ export class TrialPanel {
   }
 
   update(world: World, me: Snake): void {
-    const { task, left, last } = world.trial, { box } = this, running = !!task && me.alive;
+    const { task, last } = world.trial, { box } = this, running = !!task && me.alive;
     box.hidden = !world.rules.trialTime;
     box.classList.toggle('hot', world.lastCall);
     this.example.hidden = !task;
     this.bar.hidden = this.mark.hidden = !running;
-    put(this.time, clock(left));
+    put(this.time, timeText(world));
     if (!task) {
       put(this.title, 'До события');
       put(this.text, last ? `Прошлое пережили ${last.passed} из ${last.passed + last.died}` : 'Придёт правило, и под него надо будет перестроить змею');
@@ -44,6 +44,11 @@ export class TrialPanel {
     this.bar.classList.toggle('ok', ok);
     put(this.mark, `Оценка ${score(now)}, надо ${score(task.pass)}. ` + (ok ? 'Держи так до конца' : world.lastCall ? 'Код закрыт, еда не липнет. Жми кнопку!' : 'Не наберёшь, умрёшь'));
   }
+}
+
+/** Пока код открыт, важно, сколько осталось писать, а не сколько до суда. */
+export function timeText({ trial: { task, left }, lastCall, rules }: World): string {
+  return !task ? clock(left) : lastCall ? `суд через ${clock(left)}` : `на код ${clock(left - rules.trialRun)}`;
 }
 
 /** Что сказать об оценке после проверки метода. */
