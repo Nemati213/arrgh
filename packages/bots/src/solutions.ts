@@ -31,6 +31,19 @@ const front = (test: string): string => `def solve(a):
             a[k], a[i] = a[i], a[k]
             k += 1`;
 
+/** Ставит на каждое место подходящую клетку из тех, что дальше. Не нашлась, значит, остаток лишний. */
+const follow = (wrong: string): string => `def solve(a):
+    i = 1
+    while i < len(a):
+        j = i
+        while j < len(a) and ${wrong}:
+            j += 1
+        if j == len(a):
+            del a[i:]
+            return
+        a[i], a[j] = a[j], a[i]
+        i += 1`;
+
 /** Решение события. good: умелое, а не первое, что пришло в голову. */
 export function solutionCode({ id, k }: Task, good = true): string {
   const sort = good ? quick : slow;
@@ -82,6 +95,137 @@ def prime(v):
             a[k], a[best] = a[best], a[k]
             need -= a[k]
             k += 1`;
+    case 'edges': return `def solve(a):
+    best = 0
+    for i in range(1, len(a)):
+        if a[i] > a[best]:
+            best = i
+    a[0], a[best] = a[best], a[0]
+    if len(a) < 2:
+        return
+    best = 1
+    for i in range(2, len(a)):
+        if a[i] > a[best]:
+            best = i
+    last = len(a) - 1
+    a[last], a[best] = a[best], a[last]`;
+    case 'guards': return `def solve(a):
+    for i in range(0, len(a), ${k}):
+        if a[i] >= 30:
+            continue
+        j = 0
+        while j < len(a) and (a[j] < 30 or j % ${k} == 0 and j < i):
+            j += 1
+        if j == len(a):
+            del a[i:]
+            return
+        a[i], a[j] = a[j], a[i]`;
+    case 'mean': return `def solve(a):
+    total = 0
+    for x in a:
+        total += x
+    best = 0
+    for i in range(1, len(a)):
+        if abs(a[i] * len(a) - total) < abs(a[best] * len(a) - total):
+            best = i
+    a[0], a[best] = a[best], a[0]`;
+    case 'alternate': return follow('a[j] % 2 == a[i - 1] % 2');
+    case 'cycle': return follow(`a[j] % ${k} != (a[i - 1] + 1) % ${k}`);
+    // выбрасывает самое крупное, что не больше лишнего. Нет такого, жертвует самой мелкой и считает лишнее заново
+    case 'round': return `def solve(a):
+    extra = 0
+    for x in a:
+        extra += x
+    extra = extra % ${k}
+    while extra > 0:
+        best = -1
+        for i in range(len(a)):
+            if a[i] <= extra and (best < 0 or a[i] > a[best]):
+                best = i
+        if best < 0:
+            if len(a) <= 5:
+                return
+            best = 0
+            for i in range(len(a)):
+                if a[i] < a[best]:
+                    best = i
+        extra = (extra - a[best]) % ${k}
+        a.pop(best)`;
+    case 'pendulum': return `def solve(a):
+    part(a, 0, len(a) - 1)
+    out = []
+    i = 0
+    j = len(a) - 1
+    while i < j:
+        out.append(a[i])
+        out.append(a[j])
+        i += 1
+        j -= 1
+    if i == j:
+        out.append(a[i])
+    return out
+
+${sort((c) => c)}`;
+    // мелкая половина вперемешку с крупной. Если середина слишком похожа, она лишняя
+    case 'contrast': return `def solve(a):
+    part(a, 0, len(a) - 1)
+    m = len(a) // 2
+    while m > 0 and close(a, m) * 10 > 2 * m - 1:
+        m -= 1
+    out = []
+    for i in range(m):
+        out.append(a[len(a) - m + i])
+        out.append(a[i])
+    return out
+
+def close(a, m):
+    n = 0
+    for i in range(m):
+        if a[len(a) - m + i] - a[i] < ${k}:
+            n += 1
+    return n
+
+${sort((c) => c)}`;
+    // меняет клетки половин, пока разница уменьшается
+    case 'scales': return `def solve(a):
+    h = len(a) // 2
+    d = 0
+    for i in range(len(a)):
+        if i < h:
+            d += a[i]
+        else:
+            d -= a[i]
+    better = True
+    while better:
+        better = False
+        for i in range(h):
+            for j in range(h, len(a)):
+                if abs(d) <= ${k}:
+                    return
+                e = d - 2 * (a[i] - a[j])
+                if abs(e) < abs(d):
+                    a[i], a[j] = a[j], a[i]
+                    d = e
+                    better = True`;
+    // похожие соседи по величине расходятся по разным концам, одиночки лишние
+    case 'mirror': return `def solve(a):
+    part(a, 0, len(a) - 1)
+    left = []
+    right = []
+    i = len(a) - 1
+    while i > 0:
+        if a[i] - a[i - 1] <= ${k}:
+            left.append(a[i])
+            right.append(a[i - 1])
+            i -= 1
+        i -= 1
+    i = len(right) - 1
+    while i >= 0:
+        left.append(right[i])
+        i -= 1
+    return left
+
+${sort((c) => c)}`;
   }
 }
 
@@ -114,8 +258,10 @@ export function trialButton(world: World, s: Snake): number | null {
   const known = gaveUp.get(s);
   if (known?.task === task && s.body.length >= known.length) return 0;
   // умелый берёт решение подешевле: почти готовую змею вставками поправить быстрее
-  const time = Math.floor(left * world.rules.cpu), costs = [true, false].map((good) => ticksOf(solution(task, good), s.body, time));
-  if (Math.min(...costs) < time) return press(s, solution(task, costs[0] <= costs[1]));
+  // где сортировать не надо, оба решения это один и тот же метод, и считаем его один раз
+  const time = Math.floor(left * world.rules.cpu), ways = [...new Set([solution(task), solution(task, false)])];
+  const costs = ways.map((way) => ticksOf(way, s.body, time)), least = Math.min(...costs);
+  if (least < time) return press(s, ways[costs.indexOf(least)]);
   // не успевает: короче змея, дешевле порядок
   const drop = s.buttons.findIndex((m) => m.name === 'drop');
   if (drop >= 0 && s.body.length > 8) return drop + 1;

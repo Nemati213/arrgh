@@ -29,6 +29,37 @@ describe('оценка события', () => {
     expect(score('packs', [60, 50, 40, 30, 20, 3])).toBe(0);
   });
 
+  it('считает долю сделанного и в новых правилах', () => {
+    expect(score('edges', [60, 5, 12, 3, 99])).toBe(1);
+    expect(score('edges', [99, 60, 12, 3, 5])).toBe(0.5);
+    expect(score('edges', [7, 7, 3, 1, 7])).toBe(1);
+    expect(score('edges', [3, 99, 60, 12, 5])).toBe(0);
+    expect(score('guards', [30, 1, 1, 1, 1, 29, 1])).toBe(0.5);
+    expect(score('guards', [99, 1, 1, 1, 1])).toBe(1);
+    expect(score('mean', [20, 3, 40, 12, 25])).toBe(1);
+    expect(score('mean', [3, 20, 40, 12, 25])).toBe(0.4); // дальше или так же далеко только 3 и 40
+    expect(score('mean', [1, 3, 1, 3, 2])).toBe(0.8);
+    expect(score('alternate', [1, 2, 3, 5, 7])).toBe(0.5);
+    expect(score('round', [60, 25, 8, 5, 2])).toBe(1);
+    expect(score('round', [60, 25, 8, 5, 39])).toBeCloseTo(0.63);
+    expect(score('pendulum', [1, 99, 5, 60, 12])).toBe(1);
+    expect(score('pendulum', [99, 1, 60, 5, 12])).toBe(0);
+    expect(score('pendulum', [1, 60, 5, 99, 12])).toBe(0.75); // великаны перепутаны
+    expect(score('contrast', [1, 4, 6, 9, 9])).toBe(0.5);
+    expect(score('cycle', [5, 9, 1, 2, 4])).toBe(0.75);
+    expect(score('scales', [10, 20, 5, 10, 10])).toBe(1); // 30 и 25
+    expect(score('scales', [10, 21, 5, 10, 10])).toBeCloseTo(1 - 6 / 56);
+    expect(score('mirror', [5, 20, 99, 31, 15])).toBe(0.5); // 5 и 15 похожи, 20 и 31 нет
+  });
+
+  it('где нужно точное совпадение, почти не считается', () => {
+    for (const [id, body] of [['edges', [99, 5, 60, 3, 12]], ['round', [60, 25, 8, 5, 3]], ['scales', [10, 21, 5, 10, 10]], ['mean', [12, 3, 40, 20, 25]]] as const) {
+      const task = makeTask(id);
+      expect(task.score(body), id).toBeGreaterThan(0);
+      expect(task.score(body), id).toBeLessThan(task.pass);
+    }
+  });
+
   it('куски не пересекаются, и их выходит как можно больше', () => {
     expect(packsOf([50, 50, 50, 50], 100)).toBe(2);
     expect(packsOf([50, 50, 50], 100)).toBe(1);
@@ -53,8 +84,8 @@ describe('оценка события', () => {
         expect(last.id).not.toBe(ids.at(-1));
         ids.push(last.id);
       }
-      for (const id of ids.slice(0, 2)) expect(['up', 'parity', 'big']).toContain(id);
-      for (const id of ids.slice(2, 5)) expect(['mod', 'saw', 'hill', 'unique']).toContain(id);
+      for (const id of ids.slice(0, 2)) expect(['up', 'parity', 'big', 'edges', 'guards', 'mean']).toContain(id);
+      for (const id of ids.slice(2, 5)) expect(['mod', 'saw', 'hill', 'unique', 'alternate', 'pendulum', 'contrast', 'cycle']).toContain(id);
     }
   });
 });

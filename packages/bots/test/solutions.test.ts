@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DT, RULES, TASK_IDS, WorkingCopy, World, foodValue, makeRng, makeTask, numbersOf, sumOf } from '@slice/core';
+import { DT, RULES, STARTER, TASK_IDS, WorkingCopy, World, foodValue, makeRng, makeTask, numbersOf, sumOf, type Method } from '@slice/core';
 import { TACTICS, buttonsOf, drive, solution, trialButton } from '../src/index.ts';
 
 const rng = makeRng(17);
@@ -27,6 +27,34 @@ describe('решения событий', () => {
       let lucky = 0;
       for (let i = 0; i < 100; i++) if (makeTask(id, numbersOf(id)[i % numbersOf(id).length]).score(food(30)) >= makeTask(id).pass) lucky++;
       expect(lucky, id).toBeLessThan(10);
+    }
+  });
+});
+
+describe('новые правила', () => {
+  const after = (method: Method, body: readonly number[]): number[] => {
+    const copy = new WorkingCopy(body), it = method.run(copy);
+    for (let k = 0; !it.next().done; k++) if (k > 200_000) throw new Error('метод не кончается');
+    return copy.values.slice();
+  };
+
+  it('готовые кнопки их не решают: надо писать своё', () => {
+    const [reload, insertion, reverse, drop] = STARTER;
+    for (const id of ['edges', 'guards', 'mean', 'alternate', 'round', 'pendulum', 'contrast', 'cycle', 'scales', 'mirror'] as const) {
+      const task = makeTask(id);
+      let easy = 0;
+      for (let i = 0; i < 100; i++) {
+        const body = food(30);
+        if ([[reload], [insertion], [reverse], [drop], [insertion, reverse]].some((keys) => task.score(keys.reduce((b, m) => after(m, b), body)) >= task.pass)) easy++;
+      }
+      expect(easy, id).toBeLessThan(15);
+    }
+  });
+
+  it('решения кончаются на любой змее, даже на самой неудобной', () => {
+    const odd = [[7], [5, 5], Array<number>(12).fill(9), Array<number>(12).fill(99), [1, 1, 1, 1, 1, 99], [2, 4, 6, 8, 10, 12], [3, 6, 9, 12, 15]];
+    for (const id of TASK_IDS) for (const good of [true, false]) for (const body of odd) {
+      expect(sumOf(after(solution(makeTask(id), good), body)), id).toBeLessThanOrEqual(sumOf(body));
     }
   });
 });

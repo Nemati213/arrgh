@@ -3,7 +3,10 @@ import type { Rng } from './math.ts';
 /** Короче этого змея событие не проходит, иначе хватало бы сбросить весь хвост. */
 export const MIN_CELLS = 5;
 
-export type TaskId = 'up' | 'parity' | 'big' | 'mod' | 'saw' | 'hill' | 'unique' | 'primes' | 'packs';
+export type TaskId =
+  | 'up' | 'parity' | 'big' | 'edges' | 'guards' | 'mean'
+  | 'mod' | 'saw' | 'hill' | 'unique' | 'alternate' | 'pendulum' | 'contrast' | 'cycle'
+  | 'primes' | 'packs' | 'round' | 'scales' | 'mirror';
 
 /** Правило события: каким должно стать тело и насколько оно уже такое. */
 export interface Task {
@@ -59,6 +62,10 @@ export function packsOf(body: Body, k: number): number {
   return packs;
 }
 
+const total = (body: Body): number => body.reduce((n, v) => n + v, 0);
+/** Сторож стоит на каждом k-м месте, считая с головы, и мельче этого не бывает. */
+const GUARD = 30;
+
 const KINDS: Record<TaskId, Kind> = {
   up: {
     level: 1, ks: [0], pass: 0.9,
@@ -80,6 +87,37 @@ const KINDS: Record<TaskId, Kind> = {
     text: (k) => `Чисел меньше ${k} почти не осталось. Лишние придётся выбросить.`,
     example: (k) => `${k} 40 ${k + 5} 99 31`,
     score: (b, k) => b.filter((v) => v >= k).length / b.length,
+  },
+  edges: {
+    level: 1, ks: [0], pass: 1,
+    title: () => 'Великаны по краям',
+    text: () => 'Два самых больших числа стоят по краям: одно в голове, другое в хвосте. Какое где, всё равно.',
+    example: () => '99 5 12 3 60',
+    score: (b) => {
+      const [first, second] = [...b].sort((x, y) => y - x), ends = [b[0], b[b.length - 1]].sort((x, y) => y - x);
+      return (Number(ends[0] === first) + Number(ends[1] === second)) / 2;
+    },
+  },
+  guards: {
+    level: 1, ks: [5], pass: 0.9,
+    title: () => 'Часовые',
+    text: (k) => `На местах 0, ${k}, ${2 * k}, ${3 * k} и дальше через каждые ${k} стоят числа от ${GUARD} и больше. Остальные любые.`,
+    example: () => '40 3 7 1 12 99 5 8',
+    score: (b, k) => {
+      const posts = b.filter((_, i) => i % k === 0);
+      return posts.filter((v) => v >= GUARD).length / posts.length;
+    },
+  },
+  mean: {
+    level: 1, ks: [0], pass: 1,
+    title: () => 'Средний в голове',
+    text: () => 'В голове стоит число, которое ближе всех к среднему: сумма змеи, делённая на её длину.',
+    example: () => '20 3 40 12 25',
+    // какая доля клеток не ближе к среднему, чем голова. Сравниваем целые числа, иначе равные разойдутся из-за округления
+    score: (b) => {
+      const sum = total(b), far = (v: number): number => Math.abs(v * b.length - sum);
+      return b.filter((v) => far(v) >= far(b[0])).length / b.length;
+    },
   },
   mod: {
     level: 2, ks: [10, 7, 5, 4, 3], pass: 0.9,
@@ -109,6 +147,38 @@ const KINDS: Record<TaskId, Kind> = {
     example: () => '5 1 40 8 99',
     score: (b) => new Set(b).size / b.length,
   },
+  alternate: {
+    level: 2, ks: [0], pass: 0.9,
+    title: () => 'Через одного',
+    text: () => 'Чётные и нечётные числа чередуются. С какого начать, всё равно. Лишние придётся выбросить.',
+    example: () => '7 2 9 4 31 8',
+    score: (b) => pairs(b, (x, y) => x % 2 !== y % 2),
+  },
+  pendulum: {
+    level: 2, ks: [0], pass: 0.9,
+    title: () => 'Маятник',
+    text: () => 'Самое маленькое, самое большое, второе по малости, второе по величине и так до хвоста.',
+    example: () => '1 99 5 60 12 40',
+    // мелкие на чётных местах растут, крупные на нечётных падают, и каждое мелкое не больше соседей
+    score: (b) => pairs(b, (x, y, i) => {
+      const z = b[i + 2] ?? y;
+      return i % 2 ? x >= y && x >= z : x <= y && x <= z;
+    }),
+  },
+  contrast: {
+    level: 2, ks: [3], pass: 0.9,
+    title: () => 'Контраст',
+    text: (k) => `Любые два соседних числа отличаются хотя бы на ${k}.`,
+    example: () => '1 30 5 40 8 12',
+    score: (b, k) => pairs(b, (x, y) => Math.abs(x - y) >= k),
+  },
+  cycle: {
+    level: 2, ks: [3], pass: 0.9,
+    title: () => 'По кругу',
+    text: (k) => `Остатки a[i] % ${k} идут по кругу: 0, 1, 2, 0, 1, 2. С какого начать, всё равно. Лишние придётся выбросить.`,
+    example: () => '3 7 5 9 1 8',
+    score: (b, k) => pairs(b, (x, y) => (x + 1) % k === y % k),
+  },
   primes: {
     level: 3, ks: [0], pass: 0.9,
     title: () => 'Простые вперёд',
@@ -122,8 +192,36 @@ const KINDS: Record<TaskId, Kind> = {
     text: (k) => `Числа стоят кусками подряд, в каждом сумма ровно ${k}. Оценка: сколько кусков собрано из тех, на которые хватило бы суммы тела.`,
     example: () => '60 40 88 7 5 99 1',
     score: (b, k) => {
-      const most = Math.floor(b.reduce((n, v) => n + v, 0) / k);
+      const most = Math.floor(total(b) / k);
       return most ? packsOf(b, k) / most : 0;
+    },
+  },
+  round: {
+    // короткой змее не из чего набрать лишнее: из 10-19 клеток проходит меньше половины
+    level: 3, ks: [100], pass: 1,
+    title: () => 'Круглая сумма',
+    text: (k) => `Сумма всей змеи делится на ${k} без остатка. Лишнее придётся выбросить.`,
+    example: () => '60 25 8 5 2',
+    score: (b, k) => 1 - (total(b) % k) / k,
+  },
+  scales: {
+    level: 3, ks: [5], pass: 1,
+    title: () => 'Весы',
+    text: (k) => `Сумма первой половины змеи и сумма второй отличаются не больше чем на ${k}. Вторая начинается с места len(a) // 2.`,
+    example: () => '40 3 20 25 30 8',
+    score: (b, k) => {
+      const sum = total(b), off = Math.abs(sum - 2 * total(b.slice(0, b.length >> 1)));
+      return off <= k ? 1 : 1 - off / sum;
+    },
+  },
+  mirror: {
+    level: 3, ks: [10], pass: 0.9,
+    title: () => 'Зеркало',
+    text: (k) => `Первое число похоже на последнее, второе на предпоследнее и так до середины. Похоже значит, что разница не больше ${k}.`,
+    example: () => '5 20 60 66 14 9',
+    score: (b, k) => {
+      const half = b.length >> 1;
+      return b.slice(0, half).filter((v, i) => Math.abs(v - b[b.length - 1 - i]) <= k).length / half;
     },
   },
 };
