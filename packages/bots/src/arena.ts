@@ -20,6 +20,7 @@ for (const [name, p] of Object.entries(r.first).sort((a, b) => b[1] - a[1])) {
 console.log(`\nЛидер живёт ${r.leaderLife.toFixed(0)} с (смертей лидеров ${r.leaderDeaths}), любая змея ${r.meanLife.toFixed(0)} с`);
 console.log(`Очки первого ${r.topPoints.toFixed(0)}, длина ${r.topLength.toFixed(0)}, укусов за бой ${r.bites.toFixed(0)}`);
 console.log(`Рывок: ${percent(r.dash.time)} времени, за бой сгорает ${r.dash.burned.toFixed(0)}, на рывке укусов ${r.dash.bites.toFixed(1)}, побед лоб в лоб ${r.dash.kills.toFixed(1)}`);
+if (r.blocks) console.log(`Щит отбил ${percent(r.blocks / (r.blocks + r.bites))} ударов в бок`);
 const judged = r.trials.passed + r.trials.died;
 if (judged) console.log(`События: прошли ${percent(r.trials.passed / judged)} из ${judged}, награда в среднем ${(r.trials.prize / Math.max(1, r.trials.passed)).toFixed(0)}`);
 console.log('Средняя сумма по времени боя: ' + r.growth.map((v, i) => `${GROWTH_AT[i]} с ${v.toFixed(0)}`).join(', '));

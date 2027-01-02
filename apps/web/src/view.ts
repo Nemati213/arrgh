@@ -3,7 +3,7 @@ import { GLOW, beyond, pathAhead, type Game } from './game.ts';
 import { makeSprites } from './sprites.ts';
 import { cells } from './text.ts';
 
-const GOOD = '#4be08a', BAD = '#ff4650', EVEN = '#ffe14b';
+const GOOD = '#4be08a', BAD = '#ff4650', EVEN = '#ffe14b', SHIELD = '#b79bff';
 /** На сколько секунд вперёд рисуем дугу, по которой поползёт голова. */
 const AHEAD = 1.8;
 /** Сколько точек поля видно поперёк обычного экрана, пока змея короткая. */
@@ -75,6 +75,9 @@ export class View {
       } else if (e.type === 'bite') {
         if (e.victim === me) this.say(`минус ${cells(e.lost)}`, me.x, me.y, '#ff6b78', true);
         else if (e.by === me) this.say(`откусил ${cells(e.lost)}`, me.x, me.y, GOOD, true);
+      } else if (e.type === 'block') {
+        if (e.victim === me) this.say('щит отбил удар', me.x, me.y, SHIELD, true);
+        else if (e.by === me) this.say('попал в щит', me.x, me.y, SHIELD, true);
       } else if (e.type === 'burn') {
         this.embers.push({ v: e.v, x: e.x, y: e.y, age: 0 });
       } else if (e.type === 'run') {
@@ -205,6 +208,7 @@ export class View {
     const { ctx } = this, { world, me } = game, behind = late(s, alpha), mine = s === me;
     if (!this.near(s)) return;
     if (s.dashing) this.flame(s, behind);
+    if (world.rules.shield && s.keeper && s.body.length > 1) this.shield(s, behind);
     const H = me.alive ? me.body[0] : 0, n = s.body.length, follow = 1 - Math.exp(-dt * 13);
     for (let i = n - 1; i >= 0; i--) {
       const id = s.ids[i], goal = s.slot[i], v = s.body[i], r = radius(v);
@@ -227,7 +231,7 @@ export class View {
       if (!this.sees(x, y, 40)) continue;
       this.ball(v, x, y, Math.min(1, 0.4 + c.age * 4), 1);
       if (mine) this.ring(x, y, r, 'rgba(255,255,255,.85)', 2);
-      else if (H && i) this.ring(x, y, r, v < H ? GOOD : v === H ? EVEN : BAD, 2.5);
+      else if (H && i) this.ring(x, y, r, v <= H && world.covered(s, i) ? SHIELD : v < H ? GOOD : v === H ? EVEN : BAD, 2.5);
       else this.ring(x, y, r, 'rgba(0,0,0,.45)', 1.5);
       const lit = 1 - (world.time - (game.glow.get(id) ?? -1)) / GLOW;
       if (lit > 0) this.ring(x, y, r + 3, `rgba(255,255,255,${Math.min(1, lit)})`, 4);
@@ -273,18 +277,24 @@ export class View {
       && Math.abs(world.way(cam.y, (s.minY + s.maxY) / 2)) < hh + (s.maxY - s.minY) / 2;
   }
 
-  /** Огненная полоса под телом и за ним: издалека видно, кто идёт на рывке. */
-  private flame(s: Snake, behind: number): void {
-    const { ctx, world } = this, long = s.slot[s.slot.length - 1] + 70, step = 24;
+  /** Линия вдоль тела, from и to это расстояния за головой. */
+  private trace(s: Snake, from: number, to: number, step: number, behind: number): void {
+    const { ctx, world } = this;
     ctx.beginPath();
     let px = Infinity, py = Infinity;
-    for (let at = 0; at <= long; at += step) {
+    for (let at = from; at <= to; at += step) {
       const p = world.pointBehind(s, at + behind), x = this.nearX(p.x), y = this.nearY(p.y);
       // у шва поля соседние точки могут оказаться на разных краях, линию между ними не ведём
       if (Math.abs(x - px) + Math.abs(y - py) > step * 3) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       px = x;
       py = y;
     }
+  }
+
+  /** Огненная полоса под телом и за ним: издалека видно, кто идёт на рывке. */
+  private flame(s: Snake, behind: number): void {
+    const { ctx, world } = this;
+    this.trace(s, 0, s.slot[s.slot.length - 1] + 70, 24, behind);
     const beat = 0.5 + 0.5 * Math.sin(world.time * 22 + s.id);
     ctx.lineCap = ctx.lineJoin = 'round';
     for (const [width, alpha] of [[64 + beat * 10, 0.16], [46, 0.3]]) {
@@ -293,6 +303,25 @@ export class View {
       ctx.stroke();
     }
     ctx.lineCap = 'butt';
+  }
+
+  /** Чехол вокруг клеток, которые закрыл щит. Клетка закрыта, если в чехле её середина, тогда и кольцо у неё его цвета. */
+  private shield(s: Snake, behind: number): void {
+    const { ctx, world } = this, last = s.body.length - 1, half = world.rules.shield / 2;
+    /** Где лежит место между клетками: 2.5 это ровно между второй и третьей. */
+    const slot = (i: number): number => {
+      const k = Math.max(0.5, Math.min(last + 0.5, i)), lo = Math.floor(k);
+      return s.slot[lo] + (lo < last ? s.slot[lo + 1] - s.slot[lo] : 2 * radius(s.body[last])) * (k - lo);
+    };
+    const from = slot(s.shieldAt - half), to = slot(s.shieldAt + half);
+    ctx.lineJoin = 'round';
+    for (const [edge, width, color] of [[0, 76, SHIELD], [4, 68, '#251c40']] as const) {
+      const long = Math.max(1, to - from - 2 * edge), step = long / Math.ceil(long / 12);
+      this.trace(s, from + edge, from + edge + long + 0.01, step, behind);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
   }
 
   private drawEmbers(dt: number): void {

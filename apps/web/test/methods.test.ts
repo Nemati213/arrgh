@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { RULES, sumOf, ticksOf } from '@slice/core';
 import { Game } from '../src/game.ts';
-import { LIMIT, METHODS, MyMethods, check, type Store } from '../src/methods.ts';
-import { checkText, titleOf } from '../src/text.ts';
+import { KEEPER, LIMIT, METHODS, MyMethods, check, checkKeeper, type Store } from '../src/methods.ts';
+import { checkText, keeperText, titleOf } from '../src/text.ts';
 
 const GOOD = 'def mine(a):\n    a[0], a[-1] = a[-1], a[0]';
 const BROKEN = 'def mine(a):\n    a[0], a[-1] = a[-1], a[';
@@ -56,6 +56,45 @@ describe('методы игрока', () => {
   it('свой метод называется по своей функции, даже если имя как у готового', () => {
     const [ready] = METHODS, own = new MyMethods(null).edit(1, 'def insertion(a):\n    pass').method;
     expect([titleOf(ready).title, titleOf(METHODS[1]).title, titleOf(own).title]).toEqual(['reload', 'вставками', 'insertion']);
+  });
+});
+
+describe('код щита игрока', () => {
+  const MINE = 'def mine(a, foes):\n    return foes[0][2]', body = [50, 10, 20, 30, 40, 60, 70, 80], foes = [[45, 2, 4, 120], [20, 5, -1, 60]] as const;
+  const rules = { ...RULES, shield: 5 };
+
+  it('хранится отдельно от кнопок, и старые сохранения целы', () => {
+    const both = new Map<string, string>(), store: Store = { getItem: (k) => both.get(k) ?? null, setItem: (k, v) => void both.set(k, v) };
+    const before = new MyMethods(store);
+    before.edit(0, GOOD);
+    const saved = both.get('slice.methods');
+    expect(before.editShield(MINE)).toMatchObject({ error: null, method: { name: 'mine', code: MINE } });
+    expect(before.editShield(GOOD)).toMatchObject({ text: GOOD, error: { message: expect.stringContaining('def keep(a, foes)') }, method: { code: MINE } });
+    expect(both.get('slice.methods')).toBe(saved);
+    const after = new MyMethods(store);
+    expect(after.shield).toMatchObject({ text: GOOD, method: { code: MINE } });
+    expect(after.slots.map((s) => s.method.name)).toEqual(['mine', 'insertion', 'reverse', 'drop']);
+    expect(new MyMethods(memory()).shield).toEqual({ text: KEEPER.code, method: KEEPER, error: null });
+  });
+
+  it('проверка говорит, куда поедет щит, что закроет и во что это обойдётся', () => {
+    const r = checkKeeper(KEEPER.code, body, foes);
+    expect(r).toMatchObject({ at: 5, error: null, endless: false });
+    expect(sumOf(r.lines.filter(Boolean)) + 1).toBe(r.ticks); // и такт за взгляд
+    const text = keeperText(r, body, foes, true, rules);
+    expect(text[0]).toBe(`${r.ticks} тактов, решает за 0,1 с`);
+    expect(text[1]).toBe('Щит поедет к клетке 5 и закроет 3–7: 30 40 60 70 80');
+    expect(text[2]).toBe('Рядом с тобой: 45 в 120 точках, ближе всего клетка 2, метит в 4; 20 в 60 точках, ближе всего клетка 5, ползёт мимо');
+    expect(keeperText(checkKeeper(MINE.replace('[2]', '[3]'), body, foes), body, foes, false, rules).slice(1, 3)).toEqual([
+      'Щит поедет к клетке 7 и закроет 5–7: 60 70 80', expect.stringContaining('головы выдуманные')]);
+  });
+
+  it('ошибка, пустой ответ и вечный цикл страницу не вешают', () => {
+    const say = (code: string): string[] => keeperText(checkKeeper(code, body, foes), body, foes, true, rules);
+    expect(say('def keep(a, foes):\n    return foes[9]')[0]).toMatch(/^Строка 2\. IndexError/);
+    expect(say('def keep(a, foes):\n    pass')[1]).toBe('Щит останется, где стоит');
+    expect(say('def keep(a, foes):\n    while True: pass')[0]).toContain('вечный цикл');
+    expect(say('def keep(a, foes):\n    print(len(foes))\n    return 1').at(-1)).toBe('print: 2');
   });
 });
 

@@ -24,6 +24,7 @@ export function randomTactic(rng: Rng, merge: boolean): Tactic {
   // половине хвост не сбрасываем вовсе, иначе случай почти всегда портит змею
   if (rng() < 0.5) t.maxLength = 999;
   if (rng() < 0.5) t.dropBelow = 0;
+  t.keep = 'near';
   return t;
 }
 

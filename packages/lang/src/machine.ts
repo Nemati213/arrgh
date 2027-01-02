@@ -45,10 +45,14 @@ export class Machine implements Iterator<Op, void> {
   private paid = false;
   private over = false;
   private total = 0;
+  /** Что вернул метод: ядру важно, только если это код щита. */
+  result: Value = null;
+  private readonly foes: Value;
   /** Клетки тела, которых касается текущая операция. */
   private touched: number[] = [];
 
-  constructor(program: Program, copy: WorkingCopy, say: (text: string) => void = () => {}) {
+  constructor(program: Program, copy: WorkingCopy, say: (text: string) => void = () => {}, foes: Value = null) {
+    this.foes = foes;
     this.body = new List(copy);
     this.say = say;
     this.enter(program.main, { vars: new Map(), up: null });
@@ -211,6 +215,7 @@ export class Machine implements Iterator<Op, void> {
     switch (ins.op) {
       case 'const': stack.push(ins.value); return;
       case 'body': stack.push(this.body); return;
+      case 'foes': stack.push(this.foes); return;
       case 'load': {
         const v = scope(f, ins.up).get(ins.name);
         if (v === undefined) raise('UnboundLocalError', `переменной «${ins.name}» ещё ничего не присвоено`);
@@ -365,7 +370,7 @@ export class Machine implements Iterator<Op, void> {
       case 'again': throw new Raised(pop() as ErrorValue);
       case 'finish': {
         // метод вернул новый список: он и становится телом
-        const v = pop();
+        const v = this.result = pop();
         if (v instanceof List && !v.body) this.body.splice(0, this.body.length, v.items);
         this.over = true;
         return;

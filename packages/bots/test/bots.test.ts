@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { WorkingCopy, World, makeRng, type Method } from '@slice/core';
+import { WorkingCopy, World, makeRng, sumOf, type Method } from '@slice/core';
 import {
-  CHARACTER, LIBRARY, TACTICS, TACTIC_NAMES, buttonsOf, inCharacter, mixedMatches, mutate, randomTactic, runMatch, think, useful, type MethodName,
+  CHARACTER, KEEPERS, LIBRARY, TACTICS, TACTIC_NAMES, buttonsOf, drive, inCharacter, mixedMatches, mutate, randomTactic, runMatch, think, useful, type MethodName,
 } from '../src/index.ts';
 import { parseArgs } from '../src/cli.ts';
 
@@ -121,6 +121,47 @@ describe('рывок бота', () => {
     expect(ask({ chase: 500 }, [50, 5], weak)).toBe(false);
     expect(ask({ treat: 80 }, body, null)).toBe(true);
     expect(ask({ treat: 81 }, body, null)).toBe(false);
+  });
+});
+
+describe('щит у ботов', () => {
+  it('бот целится туда, где чужого щита нет, а если закрыто всё, не целится вовсе', () => {
+    const t = { ...TACTICS.хвостоед, from: 0, fear: 0, escape: 0, chase: 0, hunt: null };
+    /** Куда бот повернёт, если щит закрыл первые shield клеток после головы. */
+    const aim = (shield: number): number => {
+      const w = new World({ food: 0, shield }, 1), s = w.add('бот'), prey = w.add('добыча');
+      w.place(prey, 300, 250, 0, [30, ...Array<number>(14).fill(10)]);
+      w.place(s, prey.px[11], 120, Math.PI / 2, [60, 5, 5]);
+      w.arm(prey, KEEPERS.near);
+      prey.shieldAt = (shield + 1) / 2;
+      return think(w, s, t, () => 0.5).dir;
+    };
+    expect(aim(12)).toBeGreaterThan(aim(0) + 0.2); // ближе к хвосту
+    expect(aim(14)).toBe(Math.PI / 2);
+  });
+
+  it('полный бой со щитом: сумма не берётся из воздуха, щит не сходит с тела, коды не падают', () => {
+    const w = new World({ shield: 5, trialRest: 5, trialTime: 25, trialRun: 10 }, 4, 8), rng = makeRng(4);
+    const tactics = Array.from({ length: 8 }, (_, i) => TACTICS[TACTIC_NAMES[i % TACTIC_NAMES.length]]);
+    for (const t of tactics) {
+      const s = w.add('бот', buttonsOf(t));
+      w.arm(s, KEEPERS[t.keep]);
+      w.spawn(s);
+    }
+    const count = { block: 0, bite: 0 };
+    for (let k = 0; k < 30 * 90; k++) {
+      w.snakes.forEach((s, i) => drive(w, s, tactics[i], rng));
+      w.step();
+      for (const e of w.takeEvents()) if (e.type === 'block' || e.type === 'bite') count[e.type]++;
+      let all = w.food.reduce((n, f) => n + f.v, 0), fine = true;
+      for (const s of w.snakes) if (s.alive) {
+        all += s.sum + sumOf(s.pending);
+        fine &&= s.ids.length === s.body.length && s.shieldAt >= 1 && !s.lastPass?.error;
+      }
+      if (!fine || all !== w.came - w.burned) expect.fail(`шаг ${k}: сумма ${all}, должно быть ${w.came - w.burned}, змеи целы: ${fine}`);
+    }
+    expect(count.block).toBeGreaterThan(0);
+    expect(count.bite).toBeGreaterThan(0);
   });
 });
 

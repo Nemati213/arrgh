@@ -1,13 +1,14 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { pythonLanguage } from '@codemirror/lang-python';
 import { HighlightStyle, bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
+import type { Foe, Keeper, Method } from '@slice/core';
 import { EditorState, StateEffect, StateField, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, GutterMarker, drawSelection, gutter, keymap, lineNumbers } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { $, el } from './dom.ts';
 import type { Game } from './game.ts';
-import { METHODS, check, type MyMethods } from './methods.ts';
-import { checkText, titleOf } from './text.ts';
+import { KEEPER, METHODS, check, checkKeeper, type MyMethods, type Slot } from './methods.ts';
+import { checkText, keeperText, titleOf } from './text.ts';
 import { TrialPanel, verdict } from './trial.ts';
 
 /** На чём проверять метод, пока своей змеи нет. */
@@ -58,9 +59,10 @@ const colors = HighlightStyle.define([
 
 // ---------------------------------------------------------------- окно
 
-/** Редактор кода: четыре вкладки, по одной на кнопку. Всё набранное сразу сохраняется. */
+/** Редактор кода: четыре вкладки, по одной на кнопку, а если в правилах есть щит, то ещё его. Всё набранное сразу сохраняется. */
 export class Editor {
   private readonly mine: MyMethods;
+  private readonly slots: readonly Slot<Method | Keeper>[];
   private readonly game: () => Game;
   private readonly trial: TrialPanel;
   private readonly view: EditorView;
@@ -73,6 +75,7 @@ export class Editor {
 
   constructor(mine: MyMethods, game: () => Game, close: () => void) {
     this.mine = mine;
+    this.slots = game().world.rules.shield ? [...mine.slots, mine.shield] : mine.slots;
     this.game = game;
     const setup: Extension = [
       lineNumbers(), ticksGutter, marks, history(), drawSelection(), indentOnInput(), bracketMatching(),
@@ -82,8 +85,8 @@ export class Editor {
       keymap.of([{ key: 'Mod-Enter', run: () => (this.check(), true) }, indentWithTab, ...defaultKeymap, ...historyKeymap]),
       EditorView.updateListener.of((u) => { if (u.docChanged) this.typed(); }),
     ];
-    this.states = mine.slots.map((s) => EditorState.create({ doc: s.text, extensions: setup }));
-    this.tabs = mine.slots.map((_, i) => {
+    this.states = this.slots.map((s) => EditorState.create({ doc: s.text, extensions: setup }));
+    this.tabs = this.slots.map((_, i) => {
       const tab = el('button');
       tab.addEventListener('click', () => this.show(i));
       return tab;
@@ -103,11 +106,11 @@ export class Editor {
   }
 
   /** button: что написать на кнопке, которая закрывает редактор. */
-  open(button: string): void {
+  open(button: string, tab = this.tab): void {
     this.done.textContent = button;
     $('editor').hidden = false;
     this.update();
-    this.show(this.tab);
+    this.show(tab);
   }
   /** Пока пишешь, часы события идут. */
   update(): void {
@@ -125,22 +128,26 @@ export class Editor {
   }
 
   private typed(): void {
-    this.mine.edit(this.tab, this.view.state.doc.toString());
+    const text = this.view.state.doc.toString();
+    if (this.onShield) this.mine.editShield(text); else this.mine.edit(this.tab, text);
     this.mark();
   }
 
+  private get onShield(): boolean { return this.tab === METHODS.length; }
+  private get ready(): string { return (METHODS[this.tab] ?? KEEPER).code; }
+
   /** Подписи вкладок и ошибка в тексте, если его не разобрать. */
   private mark(): void {
-    const { slots } = this.mine, { error, text } = slots[this.tab];
+    const { slots } = this, { error, text } = slots[this.tab];
     this.tabs.forEach((tab, i) => {
-      tab.replaceChildren(el('kbd', String(i + 1)), titleOf(slots[i].method).title + (slots[i].error ? ' (ошибка)' : ''));
+      tab.replaceChildren(el('kbd', i < METHODS.length ? String(i + 1) : 'щит'), titleOf(slots[i].method).title + (slots[i].error ? ' (ошибка)' : ''));
       tab.classList.toggle('on', i === this.tab);
       tab.classList.toggle('bad', !!slots[i].error);
       tab.setAttribute('aria-pressed', String(i === this.tab));
     });
-    this.again.hidden = text === METHODS[this.tab].code;
+    this.again.hidden = text === this.ready;
     this.view.dispatch({ effects: setMarks.of({ bad: error?.line ?? -1, ticks: [] }) });
-    if (error) this.say(true, `Строка ${error.line + 1}. ${error.message}`, 'На кнопке пока прошлая версия, которая работала.');
+    if (error) this.say(true, `Строка ${error.line + 1}. ${error.message}`, `${this.onShield ? 'Щит пока ставит' : 'На кнопке пока'} прошлая версия, которая работала.`);
     else this.say(false);
   }
 
@@ -150,8 +157,9 @@ export class Editor {
   }
 
   private check(): void {
-    const { error, text } = this.mine.slots[this.tab];
-    if (!error) {
+    const { error, text } = this.slots[this.tab];
+    if (!error && this.onShield) this.checkShield(text);
+    else if (!error) {
       const { world, me } = this.game(), body = me.alive ? me.body : SAMPLE, r = check(text, body, world.rules);
       this.view.dispatch({ effects: setMarks.of({ bad: r.error?.line ?? -1, ticks: r.lines }) });
       this.say(!!r.error || !!r.refused || r.end === 'endless', ...checkText(r, body, me.alive, world.rules.cpu), ...verdict(world, r.body));
@@ -159,9 +167,18 @@ export class Editor {
     this.view.focus();
   }
 
+  private checkShield(text: string): void {
+    const { world, me } = this.game(), body = me.alive && me.body.length > 1 ? me.body : SAMPLE, near = me.alive ? world.foesOf(me) : [];
+    const middle = body.length >> 1, last = body.length - 1;
+    const foes: Foe[] = near.length ? near : [[60, middle, Math.min(last, middle + 2), 120], [20, 1, -1, 250]];
+    const r = checkKeeper(text, body, foes);
+    this.view.dispatch({ effects: setMarks.of({ bad: r.error?.line ?? -1, ticks: r.lines }) });
+    this.say(!!r.error || r.endless, ...keeperText(r, body, foes, near.length > 0, world.rules));
+  }
+
   /** Обычная правка, поэтому Ctrl+Z вернёт свой код обратно. */
   private reset(): void {
-    this.view.dispatch({ changes: { from: 0, to: this.view.state.doc.length, insert: METHODS[this.tab].code } });
+    this.view.dispatch({ changes: { from: 0, to: this.view.state.doc.length, insert: this.ready } });
     this.view.focus();
   }
 }

@@ -1,9 +1,9 @@
-import { TACTICS, TACTIC_NAMES, buttonsOf, drive, type Tactic } from '@slice/bots';
+import { KEEPERS, TACTICS, TACTIC_NAMES, buttonsOf, drive, type Tactic } from '@slice/bots';
 import {
   DT, RULES, World, angleDiff, compareBodies, makeRng, pointsOf, speedOf, turnOf,
-  type Death, type GameEvent, type Input, type Method, type Op, type Rng, type Rules, type RunEnd, type Snake,
+  type Death, type GameEvent, type Input, type Keeper, type Method, type Op, type Rng, type Rules, type RunEnd, type Snake,
 } from '@slice/core';
-import { METHODS } from './methods.ts';
+import { KEEPER, METHODS } from './methods.ts';
 
 /** Сколько змей на поле вместе с игроком. Полный круг по такому полю занимает около минуты, на экран влезает его малая часть. */
 export const SEATS = 60;
@@ -33,11 +33,12 @@ export class Game {
   /** Методы на кнопках игрока, без подглядывания: по ним считают цену и рисуют подписи. */
   methods: readonly Method[];
 
-  constructor(seed: number, rules: Partial<Rules> = {}, methods: readonly Method[] = METHODS) {
+  constructor(seed: number, rules: Partial<Rules> = {}, methods: readonly Method[] = METHODS, keeper: Keeper = KEEPER) {
     this.methods = methods;
     this.world = new World(rules, seed, SEATS);
     this.rng = makeRng(seed ^ 0x5bd1e995);
     this.me = this.world.add('ты', methods.map((m) => this.watched(m)));
+    this.world.arm(this.me, keeper);
 
     // тактик поровну, порядок случайный
     const names = [...TACTIC_NAMES], count = new Map<string, number>();
@@ -51,13 +52,15 @@ export class Game {
       count.set(name, n);
       const s = this.world.add(n > 1 ? `${name} ${n}` : name, buttonsOf(TACTICS[name]));
       this.bots.set(s, TACTICS[name]);
+      this.world.arm(s, KEEPERS[TACTICS[name].keep]);
       this.world.spawn(s);
     }
   }
 
-  /** Новые методы на кнопки. Что уже запущено, доработает по старому коду. */
-  equip(methods: readonly Method[]): void {
+  /** Новые методы на кнопки. Что уже запущено, доработает по старому коду. А щит сразу слушается нового. */
+  equip(methods: readonly Method[], keeper = this.me.keeper): void {
     const { me } = this;
+    if (keeper !== me.keeper) this.world.arm(me, keeper);
     me.buttons = methods.map((m, i) => (m === this.methods[i] ? me.buttons[i] : this.watched(m)));
     this.methods = methods;
     if (this.lastRun && !me.buttons.includes(this.lastRun.method)) this.lastRun = null;

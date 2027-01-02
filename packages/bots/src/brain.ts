@@ -85,11 +85,12 @@ export function think(world: World, s: Snake, t: Tactic, rng: Rng): Input {
       } else if (t.duel && !busy) consider(t.duel * Math.sqrt(e.sum), e.x + Math.cos(e.dir) * dHead * 0.5, e.y + Math.sin(e.dir) * dHead * 0.5, 0);
     }
     let tail = 0;
+    const loot = rules.shield ? 1 : 0; // в пробе щита откушенная клетка достаётся тому, кто укусил
     for (let i = n - 1; i >= 1; i--) {
       const c = eb[i], dx = world.way(s.x, e.px[i]), dy = world.way(s.y, e.py[i]);
       if (c >= H && dx < 240 && dx > -240 && dy < 240 && dy > -240) threats.push(dx, dy, (radius(c) + radius(H)) * TOUCH + t.care);
-      if (c < power && t.bite && !busy && i >= n * t.from && Math.abs(dx) < VIEW && Math.abs(dy) < VIEW) {
-        const gain = tail - t.thrift * c;
+      if (c < power && t.bite && !busy && !world.covered(e, i) && i >= n * t.from && Math.abs(dx) < VIEW && Math.abs(dy) < VIEW) {
+        const gain = tail + (loot - t.thrift) * c;
         if (gain > 0) {
           // клетка уползает вперёд по телу, целимся туда, где она будет
           const d = Math.hypot(dx, dy), p = world.pointBehind(e, Math.max(0, e.slot[i] - eSpeed * d / (d < t.chase ? fast : speed)));

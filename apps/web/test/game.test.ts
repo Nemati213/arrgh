@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { DT, RULES, STARTER, makeTask, sumOf, ticksOf, type Input } from '@slice/core';
-import { TACTIC_NAMES } from '@slice/bots';
-import { python } from '@slice/lang';
+import { KEEPERS, TACTIC_NAMES } from '@slice/bots';
+import { keeper, python } from '@slice/lang';
 import { Game, SEATS, beyond, pathAhead, rulesFrom } from '../src/game.ts';
-import { METHODS } from '../src/methods.ts';
+import { KEEPER, METHODS } from '../src/methods.ts';
 import { big, cells, clock, deathText, score, seconds } from '../src/text.ts';
 import { timeText, verdict } from '../src/trial.ts';
 
@@ -187,6 +187,44 @@ describe('правила из адреса', () => {
     expect(ask('?dash=4&speed=120.5&seed=5')).toEqual({ dash: 4, speed: 120.5 });
     expect(ask('?dash=быстро&speed=-3&cpu=0&merge=1&space=Infinity&toString=2')).toEqual({});
     expect(new Game(1, { dash: 4 }).world.rules).toEqual({ ...RULES, dash: 4 });
+  });
+});
+
+describe('проба щита', () => {
+  const shielded = (g: Game): number => g.world.snakes.filter((s) => s.body.some((_, i) => g.world.covered(s, i))).length;
+
+  it('включается только через адрес, тогда щит есть у всех', () => {
+    const play = (rules: Partial<typeof RULES>): Game => {
+      const g = new Game(5, rules);
+      g.join();
+      for (let k = 0; k < 90; k++) g.step(still);
+      return g;
+    };
+    const plain = play(rulesFrom(new URLSearchParams(''))), trial = play(rulesFrom(new URLSearchParams('?shield=5')));
+    expect([plain.world.rules.shield, shielded(plain)]).toEqual([0, 0]);
+    expect(plain.world.snakes.every((s) => !s.pass && !s.lastPass)).toBe(true);
+    expect(shielded(trial)).toBe(trial.world.snakes.filter((s) => s.alive).length);
+    expect(trial.world.snakes.some((s) => s.lastPass)).toBe(true);
+  });
+
+  it('у игрока его код, у ботов свои, и все три встречаются', () => {
+    const g = new Game(5, { shield: 5 }), [me, ...bots] = g.world.snakes;
+    expect(me.keeper).toBe(KEEPER);
+    expect(new Set(bots.map((s) => s.keeper))).toEqual(new Set(Object.values(KEEPERS)));
+  });
+
+  it('новый код щита работает сразу, а тот же самый ничего не сбрасывает', () => {
+    const g = alone([50, ...Array<number>(12).fill(20)], { shield: 5 }), at = (n: number) => keeper(`def keep(a, foes):\n    return ${n}`);
+    g.world.place(g.world.add('чужак'), -150, 200, 0, [45, 1]);
+    g.equip(g.methods, at(3));
+    for (let k = 0; k < 30; k++) g.step(still);
+    expect(g.me.shieldAt).toBe(3);
+    const { pass } = g.me;
+    g.equip(g.methods, g.me.keeper);
+    expect(g.me.pass).toBe(pass);
+    g.equip(g.methods, at(2));
+    for (let k = 0; k < 30; k++) g.step(still);
+    expect(g.me.shieldAt).toBe(2);
   });
 });
 

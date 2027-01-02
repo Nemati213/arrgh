@@ -1,6 +1,6 @@
-import type { Death, Method, RunEnd } from '@slice/core';
+import { shieldFrom, type Death, type Foe, type Keeper, type Method, type Rules, type RunEnd } from '@slice/core';
 import type { Over } from './game.ts';
-import { METHODS, type Check } from './methods.ts';
+import { KEEPER, METHODS, type Check, type KeeperCheck } from './methods.ts';
 
 /** Как готовые методы называются на кнопках. */
 const TITLES: Record<string, { title: string; hint: string }> = {
@@ -8,10 +8,11 @@ const TITLES: Record<string, { title: string; hint: string }> = {
   insertion: { title: 'вставками', hint: 'сортировка по убыванию' },
   reverse: { title: 'разворот', hint: 'хвост станет головой' },
   drop: { title: 'сброс хвоста', hint: 'минус четверть тела' },
+  keep: { title: 'ближняя голова', hint: 'щит там, куда ближе всего самой близкой голове' },
 };
 /** Свой метод называется так, как его функция. */
-export const titleOf = (m: Method): { title: string; hint: string } =>
-  (METHODS.some((ready) => ready.code === m.code) ? TITLES[m.name] : { title: m.name, hint: 'твой код' });
+export const titleOf = (m: Method | Keeper): { title: string; hint: string } =>
+  ([...METHODS, KEEPER].some((ready) => ready.code === m.code) ? TITLES[m.name] : { title: m.name, hint: 'твой код' });
 
 /** 1 клетка, 2 клетки, 5 клеток. */
 export function plural(n: number, one: string, few: string, many: string): string {
@@ -56,6 +57,26 @@ export function checkText(r: Check, before: readonly number[], mine: boolean, cp
   if (r.refused === 'extra') out.push('Тело такое не примет: появились числа, которых в нём не было');
   if (r.refused === 'empty') out.push('Тело такое не примет: клеток не осталось');
   out.push(`${mine ? 'Твоя змея' : 'Пробная змея'}: ${before.join(' ')}`, `Станет: ${r.body.join(' ')}`);
+  if (r.said.length) out.push(`print: ${r.said.join('\n')}`);
+  return out;
+}
+
+/** Что сказать после проверки кода щита. real: головы настоящие, а не выдуманные. */
+export function keeperText(r: KeeperCheck, body: readonly number[], foes: readonly Foe[], real: boolean, rules: Rules): string[] {
+  const time = seconds(r.ticks / rules.cpu), out: string[] = [];
+  if (r.endless) out.push(`Не закончился за ${time}, похоже на вечный цикл`);
+  else if (r.error) out.push(`Строка ${r.error.line + 1}. ${r.error.message}`);
+  else {
+    out.push(`${ticksText(r.ticks)}, решает за ${r.ticks / rules.cpu < 0.05 ? 'меньше 0,1 с' : time}`);
+    const last = body.length - 1, at = r.at === null ? null : Math.max(1, Math.min(last, r.at));
+    if (at === null) out.push('Щит останется, где стоит');
+    else {
+      const first = shieldFrom(at, rules), from = Math.max(1, first), to = Math.min(last, first + rules.shield - 1);
+      out.push(`Щит поедет к клетке ${at} и закроет ${from === to ? from : `${from}–${to}`}: ${body.slice(from, to + 1).join(' ')}`);
+    }
+  }
+  out.push((real ? 'Рядом с тобой' : 'Рядом никого, поэтому головы выдуманные') + ': '
+    + foes.map(([head, near, aim, dist]) => `${head} в ${dist} точках, ближе всего клетка ${near}, ${aim < 0 ? 'ползёт мимо' : `метит в ${aim}`}`).join('; '));
   if (r.said.length) out.push(`print: ${r.said.join('\n')}`);
   return out;
 }

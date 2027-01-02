@@ -24,6 +24,8 @@ export class Hud {
   private readonly dash = { button: el('button', '', 'dash'), time: el('small') };
   private readonly trial = new TrialPanel($('trial'));
   private readonly write = { button: el('button'), note: el('small') };
+  /** Есть, только если в правилах включён щит. */
+  private readonly shield: { button: HTMLElement; note: HTMLElement } | null = null;
   private readonly text = el('div', '', 'text');
   private readonly foot = el('div', '', 'foot');
   /** Чей код в панели и какая его строка подсвечена. */
@@ -34,7 +36,7 @@ export class Hud {
   /** Чью цену считаем следующей: по одной за раз, на длинной змее это заметная работа. */
   private turn = -1;
 
-  constructor(press: (button: number) => void, hold: (on: boolean) => void, code: () => void) {
+  constructor(press: (button: number) => void, hold: (on: boolean) => void, code: (tab?: number) => void, shield: boolean) {
     $('code').append(this.text, this.foot);
     $('me').append('Очки', this.points);
     $('me').title = 'сумма, и за каждую клетку длины ещё немного сверху';
@@ -69,6 +71,15 @@ export class Hud {
       write.blur();
     });
     $('keys').append(button, write);
+    if (!shield) return;
+    this.shield = { button: el('button', '', 'shield'), note: el('small') };
+    this.shield.button.append(el('kbd', 'сам'), 'щит', this.shield.note);
+    this.shield.button.addEventListener('click', () => {
+      code(METHODS.length);
+      this.shield!.button.blur();
+    });
+    $('keys').append(this.shield.button);
+    $('keys').classList.add('more');
   }
 
   update(game: Game, dt: number, window: { w: number; h: number }): void {
@@ -83,7 +94,20 @@ export class Hud {
     const shut = game.world.lastCall && game.me.alive;
     this.write.button.classList.toggle('shut', shut);
     put(this.write.note, shut ? 'закрыт до суда' : 'написать свой');
+    this.guard(game);
     drawMap($('map') as HTMLCanvasElement, game, window);
+  }
+
+  /** Что делает код щита: его никто не запускает, поэтому иначе ошибку не заметить. */
+  private guard({ me, world: { rules } }: Game): void {
+    if (!this.shield) return;
+    const { button, note } = this.shield, { pass, lastPass } = me, error = me.alive ? lastPass?.error : null, busy = me.alive && !!pass;
+    // прошлый проход, а если нынешний тянется дольше секунды, то он
+    const ticks = pass && pass.ticks > rules.cpu ? pass.ticks : lastPass?.ticks ?? 0;
+    button.classList.toggle('run', busy && !error);
+    button.classList.toggle('bad', !!error);
+    button.title = error ? error.message : 'его ставит код: нажми, чтобы написать свой';
+    put(note, error ? 'ошибка, стоит' : busy ? `думает ${seconds(ticks / rules.cpu)}` : 'рядом никого');
   }
 
   /** Обновить всё сразу, не дожидаясь очереди. */

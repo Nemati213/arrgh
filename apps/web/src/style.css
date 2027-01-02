@@ -42,6 +42,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d111a; col
 #keys button.run { border-color: #7fb0ff; background: #22365a; }
 #keys button.dash { touch-action: none; user-select: none; }
 #keys button.dash.run { border-color: #ffb04a; background: #5a3a14; }
+#keys button.shield.run { border-color: #b79bff; background: #2f2552; }
+#keys button.shield.bad { border-color: #ff4650; background: #5a1f28; }
 #keys kbd { float: right; font: 600 13px Consolas, monospace; color: #7fb0ff; }
 #keys .title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #keys small { display: block; color: #9aa6bd; }
@@ -80,6 +82,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d111a; col
 
 @media (max-width: 1230px) {
   #keys { display: grid; grid-template-columns: 1fr 1fr; }
+}
+/* с плиткой щита кнопкам нужно больше места */
+@media (max-width: 1480px) {
+  #keys.more { display: grid; grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 860px) {
   #trial { left: 214px; right: 12px; width: auto; }

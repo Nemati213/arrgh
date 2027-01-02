@@ -6,7 +6,7 @@ import { Builtin, ERRORS, ErrorType, Real, type Value } from './values.ts';
 export type Instr = { line: number } & (
   | { op: 'const'; value: Value }
   | { op: 'load' | 'store' | 'stash' | 'forget'; name: string; up: number }
-  | { op: 'pop' | 'under' | 'index' | 'slice' | 'putSlice' | 'cut' | 'cutSlice' | 'walk' | 'return' | 'endTry' | 'match' | 'raise' | 'again' | 'body' | 'finish' }
+  | { op: 'pop' | 'under' | 'index' | 'slice' | 'putSlice' | 'cut' | 'cutSlice' | 'walk' | 'return' | 'endTry' | 'match' | 'raise' | 'again' | 'body' | 'foes' | 'finish' }
   | { op: 'copy' | 'list' | 'tuple' | 'unpack' | 'gather'; n: number }
   | { op: 'unary'; sign: UnaryOp }
   | { op: 'binary'; sign: BinaryOp; inPlace: boolean }
@@ -38,16 +38,20 @@ type Around =
   | { kind: 'try' }
   | { kind: 'finally'; body: Stmt[] };
 
-/** Дерево в команды машины. Имена, которых нет, находятся сразу, а не посреди боя. */
-export function compile(source: Stmt[]): Program {
+/**
+ * Дерево в команды машины. Имена, которых нет, находятся сразу, а не посреди боя.
+ * keeper: это код щита, ему кроме тела передают чужие головы.
+ */
+export function compile(source: Stmt[], keeper = false): Program {
   const tree = needed(source);
   const top: Scope = { names: assigned(tree), global: new Set(), outer: new Set(), up: null };
   for (const name of globals(tree)) top.names.add(name);
-  const entry = findEntry(tree), last = entry.line;
+  const entry = findEntry(tree, keeper), last = entry.line;
   const main = unit('', [], tree, top, (emit) => {
     emit({ op: 'load', line: last, name: entry.name, up: 0 });
     emit({ op: 'body', line: last });
-    emit({ op: 'start', line: last, name: entry.name, n: 1, named: [] });
+    if (keeper) emit({ op: 'foes', line: last });
+    emit({ op: 'start', line: last, name: entry.name, n: keeper ? 2 : 1, named: [] });
     emit({ op: 'finish', line: last });
   });
   return { main, entry: entry.name };
@@ -511,11 +515,12 @@ function globals(list: Stmt[]): string[] {
   return out;
 }
 
-/** Какую функцию зовёт кнопка: ту, что можно вызвать с одним аргументом и которую не зовут другие. */
-function findEntry(tree: Stmt[]): Stmt & { kind: 'def' } {
-  const all = tree.filter((s) => s.kind === 'def');
+/** Какую функцию зовёт кнопка: ту, что можно вызвать с одним аргументом и которую не зовут другие. Щиту нужны два. */
+function findEntry(tree: Stmt[], keeper: boolean): Stmt & { kind: 'def' } {
+  const all = tree.filter((s) => s.kind === 'def'), need = keeper ? 2 : 1;
+  const fits = all.filter((f) => f.params.length >= need && f.params.slice(need).every((p) => p.value));
+  if (keeper && !fits.length) throw new MethodError(all.at(-1)?.line ?? 0, 'TypeError: щиту нужна функция с двумя аргументами: def keep(a, foes):');
   if (!all.length) throw new MethodError(0, 'SyntaxError: нужна функция, которую вызовет кнопка, например def sort(a):');
-  const fits = all.filter((f) => f.params.length && f.params.slice(1).every((p) => p.value));
   if (!fits.length) {
     const f = all.at(-1)!, n = f.params.length;
     const args = n === 3 ? 'a, 0, len(a) - 1' : n === 2 ? 'a, len(a)' : 'a, ...';

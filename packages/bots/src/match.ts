@@ -1,5 +1,6 @@
 import { DT, World, makeRng, sumOf, type Rules, type Snake } from '@slice/core';
 import { buttonsOf, drive } from './brain.ts';
+import { KEEPERS } from './keepers.ts';
 import type { Tactic } from './tactics.ts';
 
 export interface MatchSetup {
@@ -32,6 +33,8 @@ export interface MatchResult {
   deaths: Record<string, number>;
   runs: Record<string, number>;
   bites: number;
+  /** Сколько ударов в бок отбил щит, в bites их нет. */
+  blocks: number;
   /** Доля времени на рывке, сколько суммы на нём сгорело и сколько укусов и убийств сделано прямо на рывке. */
   dash: { time: number; burned: number; bites: number; kills: number };
   /** Сколько змей прошло события, сколько на них умерло и сколько суммы роздано в награду. */
@@ -49,13 +52,16 @@ export function runMatch({ rules, seed, seconds, seats }: MatchSetup): MatchResu
   const seatOf = new Map<Snake, number>();
   const led = new Float64Array(seats.length), headSum = new Float64Array(seats.length), headCount = new Float64Array(seats.length);
   seats.forEach((t, i) => seatOf.set(world.add(String(i), buttonsOf(t)), i));
-  const out: MatchResult = { winner: -1, points: [], lengths: [], heads: [], lives: [], deaths: {}, runs: {}, bites: 0, dash: { time: 0, burned: 0, bites: 0, kills: 0 }, trials: { passed: 0, died: 0, prize: 0 }, growth: [] };
+  const out: MatchResult = { winner: -1, points: [], lengths: [], heads: [], lives: [], deaths: {}, runs: {}, bites: 0, blocks: 0, dash: { time: 0, burned: 0, bites: 0, kills: 0 }, trials: { passed: 0, died: 0, prize: 0 }, growth: [] };
   const weights: number[][] = seats.map(() => []);
   const count = (o: Record<string, number>, k: string): void => { o[k] = (o[k] ?? 0) + 1; };
 
   let alive = 0;
 
-  for (const s of world.snakes) world.spawn(s);
+  for (const s of world.snakes) {
+    s.keeper = KEEPERS[seats[seatOf.get(s)!].keep];
+    world.spawn(s);
+  }
   const total = Math.round(seconds / DT);
   for (let k = 0; k < total; k++) {
     for (const s of world.snakes) drive(world, s, seats[seatOf.get(s)!], rng);
@@ -68,7 +74,8 @@ export function runMatch({ rules, seed, seconds, seats }: MatchSetup): MatchResu
       if (e.type === 'bite') {
         out.bites++;
         if (e.by.dashing) out.dash.bites++;
-      } else if (e.type === 'burn') out.dash.burned += e.v;
+      } else if (e.type === 'block') out.blocks++;
+      else if (e.type === 'burn') out.dash.burned += e.v;
       else if (e.type === 'judged') {
         out.trials.passed += e.passed;
         out.trials.died += e.died;

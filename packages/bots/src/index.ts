@@ -1,4 +1,5 @@
 export * from './methods.ts';
+export * from './keepers.ts';
 export * from './solutions.ts';
 export * from './tactics.ts';
 export * from './brain.ts';

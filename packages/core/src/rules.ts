@@ -49,6 +49,12 @@ export interface Rules {
   longer: number;
   /** Разрешены ли a.merge и a.split. */
   merge: boolean;
+  /** Проба щита: сколько соседних клеток он закрывает. 0 выключает всю пробу, вместе с добычей за укус. */
+  shield: number;
+  /** Сколько клеток в секунду щит проезжает по телу. */
+  slide: number;
+  /** Код щита просыпается, когда чужая голова ближе стольких точек, и видит только такие головы. */
+  watch: number;
 }
 
 export const RULES: Readonly<Rules> = {
@@ -76,6 +82,9 @@ export const RULES: Readonly<Rules> = {
   prize: 0.2,
   longer: 0.01,
   merge: false,
+  shield: 0,
+  slide: 5,
+  watch: 300,
 };
 
 /** Сколько лишней еды от погибших терпит поле на каждую змею, дальше случайная пропадает. */
@@ -87,6 +96,9 @@ const RADIUS = Array.from({ length: MAX_CELL + 1 }, (_, v) => 12 + 16 * Math.pow
 export const radius = (v: number): number => RADIUS[v];
 /** Расстояние между серединами соседних клеток. */
 export const gap = (v: number, w: number): number => 0.85 * (RADIUS[v] + RADIUS[w]);
+
+/** Первая клетка щита, если середина в at. Дальше он закрывает подряд столько, сколько велят правила. */
+export const shieldFrom = (at: number, { shield }: Rules): number => Math.round(at - (shield - 1) / 2);
 
 /** Насколько голова тяжёлая: 0 до десяти, 1 на 99. */
 const weight = (head: number): number => Math.min(1, Math.max(0, (head - 10) / (MAX_CELL - 10)));

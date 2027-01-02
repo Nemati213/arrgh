@@ -2,8 +2,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { ConcurrentModificationException, MethodError, STARTER, World, WorkingCopy, makeRng, type Method } from '@slice/core';
-import { LIBRARY } from '@slice/bots';
-import { python } from '../src/index.ts';
+import { KEEPERS, LIBRARY, type KeeperName } from '@slice/bots';
+import { keeper, python } from '../src/index.ts';
 
 const here = new URL('.', import.meta.url);
 const files = (dir: string): [string, string][] => readdirSync(new URL(dir + '/', here)).map((f) => [f.replace('.py', ''), readFileSync(new URL(`${dir}/${f}`, here), 'utf8')]);
@@ -276,5 +276,51 @@ describe('укус посреди метода', () => {
       expect(lying + w.burned).toBe(w.came);
       for (const e of w.takeEvents()) if (e.type === 'run') expect(['done', 'crash']).toContain(e.end);
     }), { numRuns: 200 });
+  });
+});
+
+describe('код щита', () => {
+  const body = [50, 20, 30, 40, 10, 60], foes = [[45, 2, 4, 120], [20, 5, -1, 60]] as const;
+  const ask = (code: string): { at: number | null; ticks: number } => {
+    const it = keeper(code).run(body, foes);
+    for (let ticks = 0; ;) {
+      const r = it.next();
+      if (r.done) return { at: r.value, ticks };
+      ticks += r.value[0];
+    }
+  };
+
+  it('получает тело и чужие головы, возвращает номер клетки и платит как обычно', () => {
+    expect(ask('def keep(a, foes):\n    return 3')).toEqual({ at: 3, ticks: 0 });
+    expect(ask('def keep(a, foes):\n    return foes[1][1]')).toEqual({ at: 5, ticks: 2 });
+    expect(ask('def keep(a, foes):\n    return len(a) - len(foes)')).toEqual({ at: 4, ticks: 3 });
+    expect(ask('def keep(a, foes):\n    for head, near, aim, dist in foes:\n        if aim < 0:\n            return near').at).toBe(5);
+    expect(ask('def keep(a, foes):\n    pass').at).toBe(null);
+  });
+
+  it('коды ботов: ближняя голова, её курс и поправка на движение', () => {
+    const far = (k: KeeperName, head: readonly (readonly [number, number, number, number])[]): number | null => {
+      const it = KEEPERS[k].run(body, head);
+      for (let r = it.next(); ; r = it.next()) if (r.done) return r.value;
+    };
+    const names = Object.keys(KEEPERS) as KeeperName[];
+    expect(names.map((k) => far(k, foes))).toEqual([5, 5, 5]); // ближняя ползёт мимо
+    expect(names.map((k) => far(k, foes.slice(0, 1)))).toEqual([2, 4, 8]);
+    for (const k of names) expect(KEEPERS[k].name).toBe(k);
+  });
+
+  it('не то вернул, нет функции или не те аргументы: сказано, что не так', () => {
+    expect(() => ask('def keep(a, foes):\n    x = 1\n    return [x]')).toThrow('щит ждёт номер клетки, а keep вернула список');
+    expect(() => ask('def keep(a, foes):\n    return 5 / 2')).toThrow('дробное число');
+    expect(() => ask('def keep(a, foes):\n    return foes[7]')).toThrow('IndexError');
+    for (const bad of ['', 'def keep(a):\n    return 1', 'def keep(a, b, c):\n    return 1']) expect(() => keeper(bad)).toThrow('def keep(a, foes)');
+    expect(() => python('def keep(a, foes):\n    return 1')).toThrow('кнопка передаёт один аргумент');
+  });
+
+  it('тело не меняет, что бы ни написал', () => {
+    const mine = body.slice();
+    const it = keeper('def keep(a, foes):\n    a[0], a[1] = a[1], a[0]\n    a.pop()\n    return 1').run(mine, foes);
+    while (!it.next().done);
+    expect(mine).toEqual(body);
   });
 });

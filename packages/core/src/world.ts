@@ -2,7 +2,7 @@ import { WorkingCopy } from './copy.ts';
 import { TAU, angleDiff, makeRng, nearestOnPath, type Rng } from './math.ts';
 import { MethodError, STARTER, type Method, type Op } from './methods.ts';
 import { nextTask, type Task, type Trial } from './trials.ts';
-import { DT, EXTRA_FOOD, MAX_CELL, RULES, TOUCH, compareBodies, foodValue, gap, pointsOf, prizeCells, prizeOf, radius, reachOf, speedOf, sumOf, turnOf, type Rules } from './rules.ts';
+import { DT, EXTRA_FOOD, MAX_CELL, RULES, TOUCH, compareBodies, foodValue, gap, pointsOf, prizeCells, prizeOf, radius, reachOf, shieldFrom, speedOf, sumOf, turnOf, type Rules } from './rules.ts';
 
 /** Летит в метод игрока, когда под ним пропали клетки: откусили тебя, голова сгорела о равную или ты пошёл на рывок. */
 export class ConcurrentModificationException extends Error {
@@ -18,6 +18,19 @@ const TRAIL = 14;
 
 /** Управление одинаковое у мыши, бота и игрока по сети: куда ползти, какая кнопка нажата (0 это никакая) и держат ли рывок. */
 export interface Input { dir: number; button: number; dash?: boolean }
+
+/** Чужая голова рядом: её число, моя ближайшая к ней клетка, клетка прямо по её курсу (-1, если ползёт мимо) и сколько до меня точек. */
+export type Foe = readonly [head: number, near: number, aim: number, dist: number];
+/** Код щита. Платит те же такты, что и метод, но тело не меняет, а говорит, к какой клетке ехать щиту. null: стоять на месте. */
+export interface Keeper {
+  name: string;
+  code: string;
+  run(body: readonly number[], foes: readonly Foe[]): Iterator<Op, number | null>;
+}
+/** Один проход кода щита. ticks: сколько он уже стоил. */
+interface Pass { it: Iterator<Op, number | null>; op: Op; ticks: number }
+/** Какая доля процессора достаётся щиту, пока работает ещё и кнопка. */
+const KEEPER_SHARE = 0.5;
 
 export type RunEnd = 'done' | 'stopped' | 'crash' | 'error';
 
@@ -47,6 +60,8 @@ export type GameEvent =
   /** Еда уже снята с поля. Крошечная голова хватает её издалека. */
   | { type: 'eat'; snake: Snake; food: Food }
   | { type: 'bite'; by: Snake; victim: Snake; at: number; lost: number }
+  /** Удар в щит: голова потрачена, а тело цело. */
+  | { type: 'block'; by: Snake; victim: Snake; at: number }
   /** Рывок съел клетку с хвоста, она лежала в точке x, y. */
   | { type: 'burn'; snake: Snake; v: number; x: number; y: number }
   | { type: 'death'; snake: Snake; death: Death; body: number[]; life: number }
@@ -101,6 +116,16 @@ export class Snake {
   diedAt = -Infinity;
   bounceUntil = 0;
   safeFrom = new Map<number, number>();
+  /** Кто ставит щит. Без кода щита нет. */
+  keeper: Keeper | null = null;
+  /** Клетка в середине щита и куда он едет. Между клетками число дробное. */
+  shieldAt = 1;
+  shieldTo = 1;
+  /** Что код щита считает сейчас, null: рядом никого. */
+  pass: Pass | null = null;
+  passBudget = 0;
+  /** Чем кончился прошлый проход: сколько тактов занял и на чём упал. */
+  lastPass: { ticks: number; error: Error | null } | null = null;
 
   constructor(id: number, name: string, buttons: readonly Method[]) {
     this.id = id;
@@ -191,6 +216,8 @@ export class World {
     s.bornAt = this.time;
     s.bounceUntil = 0;
     s.safeFrom.clear();
+    s.shieldAt = s.shieldTo = 1;
+    this.arm(s, s.keeper);
     let length = 60;
     for (let i = 1; i < body.length; i++) length += gap(body[i - 1], body[i]);
     s.dist = length;
@@ -401,9 +428,10 @@ export class World {
     s.ids.push(this.nextCell++);
   }
 
-  private compute(s: Snake): void {
+  /** share: какая доля процессора досталась методу. */
+  private compute(s: Snake, share: number): void {
     const run = s.run!;
-    run.budget += this.rules.cpu * DT;
+    run.budget += this.rules.cpu * DT * share;
     while (s.run === run) {
       const cost = Math.max(1, run.op[0]);
       if (run.budget < cost) break;
@@ -411,6 +439,91 @@ export class World {
       run.ticks += cost;
       this.advance(s, run);
     }
+  }
+
+  // ------------------------------------------------------------ щит
+
+  /** Дать змее код щита. Прошлый бросаем на полуслове: в нём мог быть вечный цикл. */
+  arm(s: Snake, keeper: Keeper | null): void {
+    s.keeper = keeper;
+    s.pass = s.lastPass = null;
+    s.passBudget = 0;
+  }
+
+  /** Закрыта ли клетка щитом. Голову он не закрывает никогда. */
+  covered(s: Snake, i: number): boolean {
+    const { shield } = this.rules;
+    if (!shield || !s.keeper || i < 1) return false;
+    const first = shieldFrom(s.shieldAt, this.rules);
+    return i >= first && i < first + shield;
+  }
+
+  /** Чужие головы, которые видит код щита. */
+  foesOf(s: Snake): Foe[] {
+    const { watch } = this.rules, out: Foe[] = [], n = s.body.length;
+    // дальше этого от прямоугольника змеи голову можно не мерить: больше самой крупной клетки касание не добавит
+    const farX = (s.maxX - s.minX) / 2 + watch + 2 * radius(MAX_CELL), farY = (s.maxY - s.minY) / 2 + watch + 2 * radius(MAX_CELL);
+    for (const e of this.snakes) {
+      if (e === s || !e.alive || Math.abs(this.way(e.x, (s.minX + s.maxX) / 2)) > farX || Math.abs(this.way(e.y, (s.minY + s.maxY) / 2)) > farY) continue;
+      const r = radius(e.body[0]), cos = Math.cos(e.dir), sin = Math.sin(e.dir);
+      let near = -1, dist = Infinity, aim = -1, first = Infinity;
+      for (let i = 1; i < n; i++) {
+        const x = this.way(e.x, s.px[i]), y = this.way(e.y, s.py[i]), touch = (r + radius(s.body[i])) * TOUCH;
+        const d = Math.hypot(x, y) - touch, along = x * cos + y * sin;
+        if (d < dist) [near, dist] = [i, d];
+        if (along > 0 && along < first && Math.abs(x * sin - y * cos) < touch) [aim, first] = [i, along];
+      }
+      if (dist <= watch) out.push([e.body[0], near, aim, Math.max(0, Math.round(dist))]);
+    }
+    return out;
+  }
+
+  /**
+   * Код щита крутится, пока рядом есть чужая голова: каждый проход смотрит на поле заново, и за этот взгляд платит такт.
+   * Вернёт, занят ли он.
+   */
+  private guard(s: Snake): boolean {
+    const { rules } = this;
+    if (!rules.shield || !s.keeper) return false;
+    if (!s.pass) this.wake(s);
+    const busy = !!s.pass;
+    if (busy) s.passBudget += rules.cpu * DT * (s.run ? KEEPER_SHARE : 1);
+    while (s.pass) {
+      const cost = Math.max(1, s.pass.op[0]);
+      if (s.passBudget < cost) break;
+      s.passBudget -= cost;
+      s.pass.ticks += cost;
+      this.consider(s, s.pass);
+      if (!s.pass) this.wake(s);
+    }
+    if (!s.pass) s.passBudget = 0;
+    const last = s.body.length - 1, step = rules.slide * DT;
+    s.shieldTo = Math.max(1, Math.min(last, s.shieldTo));
+    s.shieldAt = Math.min(s.shieldAt, Math.max(1, last));
+    s.shieldAt += Math.max(-step, Math.min(step, s.shieldTo - s.shieldAt));
+    return busy;
+  }
+
+  private wake(s: Snake): void {
+    const foes = this.foesOf(s);
+    if (foes.length) s.pass = { it: s.keeper!.run(s.body, foes), op: [1, 0], ticks: 0 };
+  }
+
+  /** Сделать то, что оплачено. Дошёл до конца, щит поехал. Упал, щит остался, где был. */
+  private consider(s: Snake, pass: Pass): void {
+    let error: Error | null = null;
+    try {
+      const r = pass.it.next();
+      if (!r.done) {
+        pass.op = r.value;
+        return;
+      }
+      if (r.value !== null) s.shieldTo = r.value;
+    } catch (e) {
+      error = e as Error;
+    }
+    s.lastPass = { ticks: pass.ticks, error };
+    s.pass = null;
   }
 
   // ------------------------------------------------------------ движение
@@ -525,7 +638,8 @@ export class World {
       }
     }
 
-    const cuts = new Map<Snake, { gone: Set<number>; by: Snake }>();
+    /** gone: какие клетки выбиты и кто выбил, null: сразу двое. */
+    const cuts = new Map<Snake, { gone: Map<number, Snake | null>; by: Snake }>();
     const heads = new Map<Snake, { value: number; victim: Snake }>();
     for (const a of live) {
       const H = a.body[0], ra = radius(H), far = ra + radius(MAX_CELL);
@@ -553,15 +667,21 @@ export class World {
         continue;
       }
       const cut = cuts.get(victim);
-      if (cut) cut.gone.add(at); else cuts.set(victim, { gone: new Set([at]), by: a });
+      if (this.covered(victim, at)) this.events.push({ type: 'block', by: a, victim, at });
+      else if (cut) cut.gone.set(at, cut.gone.has(at) ? null : a);
+      else cuts.set(victim, { gone: new Map([[at, a]]), by: a });
       heads.set(a, { value: H === c ? 0 : Math.max(1, H - Math.round(c * rules.spend)), victim });
     }
 
+    /** Добыча, только в пробе щита: выбитая клетка не сгорает, а достаётся тому, кто выбил. */
+    const loot: [Snake, number][] = [];
     for (const [b, { gone, by }] of cuts) {
-      const at = Math.min(...gone), lost = b.body.length - at;
+      const at = Math.min(...gone.keys()), lost = b.body.length - at;
       for (let i = at; i < b.body.length; i++) {
-        if (gone.has(i)) this.burned += b.body[i];
-        else this.shed(b.px[i], b.py[i], b.body[i]);
+        const who = gone.get(i);
+        if (who === undefined) this.shed(b.px[i], b.py[i], b.body[i]);
+        else if (rules.shield && who && !dead.has(who)) loot.push([who, b.body[i]]);
+        else this.burned += b.body[i];
       }
       b.body.length = b.ids.length = at;
       this.events.push({ type: 'bite', by, victim: b, at, lost });
@@ -576,6 +696,8 @@ export class World {
         if (!a.body.length) kill(a, { why: 'burn', by: victim });
       }
     }
+    // под методом клетка ждёт его конца, как еда, а у погибшего вывалится вместе с остальным
+    for (const [a, v] of loot) if (a.run || dead.has(a)) a.pending.push(v); else this.grow(a, v);
     for (const s of new Set([...cuts.keys(), ...heads.keys()])) {
       if (dead.has(s)) continue;
       this.layout(s);
@@ -673,7 +795,10 @@ export class World {
     this.tick++;
     this.refillFood();
     for (const s of this.snakes) if (s.alive) this.rush(s);
-    for (const s of this.snakes) if (s.alive && s.run) this.compute(s);
+    for (const s of this.snakes) if (s.alive) {
+      const busy = this.guard(s);
+      if (s.run) this.compute(s, busy ? 1 - KEEPER_SHARE : 1);
+    }
     for (const s of this.snakes) if (s.alive) this.move(s);
     this.collide();
     // перед судом еда не липнет: иначе она ломала бы готовый порядок быстрее, чем метод его собирает

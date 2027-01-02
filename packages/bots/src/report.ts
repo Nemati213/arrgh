@@ -30,6 +30,7 @@ export interface Report {
   deaths: Record<string, number>;
   runs: Record<string, number>;
   bites: number;
+  blocks: number;
   /** Рывок за один бой, см. MatchResult. */
   dash: MatchResult['dash'];
   /** События за все бои. */
@@ -66,7 +67,7 @@ export function report(results: MatchResult[], names: string[][]): Report {
   return {
     matches: results.length, first, deaths, runs,
     leaderLife: lifeOf(leaders), leaderDeaths: leaders.filter((l) => l.died).length, meanLife: lifeOf(lives),
-    topPoints: mean((r) => Math.max(...r.points)), topLength: mean((r) => r.lengths[r.winner] ?? 0), bites: mean((r) => r.bites),
+    topPoints: mean((r) => Math.max(...r.points)), topLength: mean((r) => r.lengths[r.winner] ?? 0), bites: mean((r) => r.bites), blocks: mean((r) => r.blocks),
     dash: { time: mean((r) => r.dash.time), burned: mean((r) => r.dash.burned), bites: mean((r) => r.dash.bites), kills: mean((r) => r.dash.kills) },
     trials: { passed: results.reduce((n, r) => n + r.trials.passed, 0), died: results.reduce((n, r) => n + r.trials.died, 0), prize: results.reduce((n, r) => n + r.trials.prize, 0) },
     growth: (results[0]?.growth ?? []).map((_, i) => mean((r) => r.growth[i])),
